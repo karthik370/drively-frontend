@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -28,11 +28,14 @@ const CustomerWalletScreen = ({ navigation }: any) => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top','bottom']}>
+      <View style={styles.headerRow}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <Icon name="arrow-left" size={22} color="#C9A84C" />
+        </TouchableOpacity>
+        <Text style={styles.title}>Wallet</Text>
+        <Icon name="wallet" size={24} color="#C9A84C" />
+      </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Wallet</Text>
-          <Icon name="wallet" size={28} color="#C9A84C" />
-        </View>
 
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>Available Balance</Text>
@@ -81,12 +84,16 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
   },
-  header: {
+  headerRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: G.border3,
   },
+  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   title: {
     fontSize: 24,
     fontWeight: '700',

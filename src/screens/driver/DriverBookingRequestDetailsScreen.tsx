@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
 
   // Accepting overlay
   acceptingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
     zIndex: 100,
     alignItems: 'center',

@@ -61,7 +61,7 @@ const InAppChatScreen = ({ navigation, route }: Props) => {
     // Track which chip indexes have been used — hide after sending (no re-sending same msg)
     const [usedChips, setUsedChips] = useState<Set<number>>(new Set());
     const flatListRef = useRef<FlatList>(null);
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<any>(null);
 
     const quickReplies = QUICK_REPLIES[userType] ?? QUICK_REPLIES.customer;
 

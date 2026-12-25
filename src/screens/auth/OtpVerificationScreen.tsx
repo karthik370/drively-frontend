@@ -33,7 +33,7 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
   const [otpValue, setOtpValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [timer, setTimer] = useState(30);
-  const hiddenInputRef = useRef<TextInput | null>(null);
+  const hiddenInputRef = useRef<any>(null);
   const verifyingRef = useRef(false);
 
   useEffect(() => {
@@ -184,14 +184,14 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
 
       let verifyResp: any;
       try { verifyResp = await attemptVerify(); }
-      catch { await new Promise((r) => setTimeout(r, 300)); verifyResp = await attemptVerify(); }
+      catch { await new Promise<void>((r) => setTimeout(r, 300)); verifyResp = await attemptVerify(); }
 
       if (verifyResp && typeof verifyResp === 'object') {
         const respType = String((verifyResp as any)?.type || '').toLowerCase();
         const respCode = (verifyResp as any)?.code;
         const respMessage = String((verifyResp as any)?.message || '');
         if (respMessage === 'AuthenticationFailure') {
-          await new Promise((r) => setTimeout(r, 600));
+          await new Promise<void>((r) => setTimeout(r, 600));
           verifyResp = await attemptVerify();
         }
         if (respType === 'error') throw new Error(String((verifyResp as any)?.message || 'OTP verification failed'));

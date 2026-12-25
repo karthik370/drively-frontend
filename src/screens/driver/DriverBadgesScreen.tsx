@@ -1,4 +1,4 @@
-﻿/**
+/**
  * DriverBadgesScreen — Skill badges with quiz system
  * ───────────────────────────────────────────────────
  * View all available badges, earned badges, take quizzes
@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, FlatList,
-  ActivityIndicator, Modal, ScrollView, InteractionManager,
+  ActivityIndicator, Modal, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -50,8 +50,22 @@ const DriverBadgesScreen = ({ navigation }: any) => {
   const [result, setResult] = useState<{ passed: boolean; score: number; correct: number; total: number } | null>(null);
 
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => setScreenReady(true));
-    return () => handle.cancel();
+    let cancelled = false;
+    const markReady = () => {
+      if (!cancelled) setScreenReady(true);
+    };
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(markReady);
+      return () => {
+        cancelled = true;
+        if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id);
+      };
+    }
+    const timer = setTimeout(markReady, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const loadData = useCallback(async () => {

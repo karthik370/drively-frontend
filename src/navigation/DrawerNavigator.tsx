@@ -4,7 +4,6 @@ import {
   createDrawerNavigator,
   DrawerContentScrollView,
   DrawerItem,
-  DrawerItemList,
 } from '@react-navigation/drawer';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 
@@ -23,12 +22,10 @@ try {
 import { useAppDispatch, useAppSelector } from '../redux/store';
 import { logout } from '../redux/slices/authSlice';
 import MainNavigator from './MainNavigator';
-import AdminNavigator from './AdminNavigator';
 import { isAdminPhone } from '../constants/adminConfig';
-
-import NotificationsScreen from '../screens/common/NotificationsScreen';
-import SupportScreen from '../screens/common/SupportScreen';
-import ReferralScreen from '../screens/common/ReferralScreen';
+import { showAlert } from '../components/common/CustomAlert';
+// All menu screens (Notifications, Support, Referral, Admin screens) are Stack
+// screens in MainNavigator — navigate via MainTabs so iOS swipe-back works.
 
 import { colors, drawerTheme, goldGradient } from '../theme';
 
@@ -37,8 +34,15 @@ const Drawer = createDrawerNavigator();
 const CustomDrawerContent = (props: any) => {
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((s) => s.auth);
+  const isAdmin = isAdminPhone(String((user as any)?.phoneNumber || ''));
 
   const initials = `${user?.firstName?.charAt(0) ?? ''}${user?.lastName?.charAt(0) ?? ''}`.toUpperCase();
+
+  // Navigate to a Stack screen inside MainNavigator (closes drawer first)
+  const goTo = (screen: string) => {
+    props.navigation.closeDrawer();
+    props.navigation.navigate('MainTabs', { screen });
+  };
 
   return (
     <DrawerContentScrollView {...props} contentContainerStyle={styles.drawerScroll}>
@@ -65,7 +69,72 @@ const CustomDrawerContent = (props: any) => {
       </View>
 
       <View style={styles.drawerList}>
-        <DrawerItemList {...props} />
+        {/* Home */}
+        <DrawerItem
+          label="Home"
+          labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+          icon={({ size }) => <Icon name="home" color={drawerTheme.inactiveTint} size={size} />}
+          onPress={() => {
+            props.navigation.closeDrawer();
+            props.navigation.navigate('MainTabs');
+          }}
+        />
+
+        {/* Admin-only sections — all Stack screens in MainNavigator */}
+        {isAdmin && (
+          <>
+            <DrawerItem
+              label="Need Help"
+              labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+              icon={({ size }) => <Icon name="headset" color={drawerTheme.inactiveTint} size={size} />}
+              onPress={() => goTo('AdminNeedHelp')}
+            />
+            <DrawerItem
+              label="Verifications"
+              labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+              icon={({ size }) => <Icon name="shield-account" color={drawerTheme.inactiveTint} size={size} />}
+              onPress={() => goTo('AdminDriverVerifications')}
+            />
+            <DrawerItem
+              label="Live Bookings"
+              labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+              icon={({ size }) => <Icon name="car-multiple" color={drawerTheme.inactiveTint} size={size} />}
+              onPress={() => goTo('AdminBookings')}
+            />
+            <DrawerItem
+              label="Refunds"
+              labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+              icon={({ size }) => <Icon name="cash-refund" color={drawerTheme.inactiveTint} size={size} />}
+              onPress={() => goTo('AdminRefunds')}
+            />
+            <DrawerItem
+              label="Withdrawals"
+              labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+              icon={({ size }) => <Icon name="bank-transfer-out" color={drawerTheme.inactiveTint} size={size} />}
+              onPress={() => goTo('AdminWithdrawalRequests')}
+            />
+          </>
+        )}
+
+        {/* Common Stack screens */}
+        <DrawerItem
+          label="Notifications"
+          labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+          icon={({ size }) => <Icon name="bell" color={drawerTheme.inactiveTint} size={size} />}
+          onPress={() => goTo('Notifications')}
+        />
+        <DrawerItem
+          label="Support"
+          labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+          icon={({ size }) => <Icon name="headset" color={drawerTheme.inactiveTint} size={size} />}
+          onPress={() => goTo('Support')}
+        />
+        <DrawerItem
+          label="Referral"
+          labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
+          icon={({ size }) => <Icon name="ticket-percent" color={drawerTheme.inactiveTint} size={size} />}
+          onPress={() => goTo('Referral')}
+        />
       </View>
 
       <View style={styles.drawerFooter}>
@@ -74,7 +143,14 @@ const CustomDrawerContent = (props: any) => {
           labelStyle={{ color: colors.error }}
           icon={({ size }) => <Icon name="logout" color={colors.error} size={size} />}
           onPress={() => {
-            dispatch(logout());
+            showAlert(
+              'Logout',
+              'Are you sure you want to logout?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Logout', style: 'destructive', onPress: () => dispatch(logout()) },
+              ]
+            );
           }}
         />
 
@@ -119,70 +195,8 @@ const DrawerNavigator = () => {
           drawerIcon: ({ color, size }) => <Icon name="home" color={color} size={size} />,
         }}
       />
-      {isAdmin ? (
-        <>
-          <Drawer.Screen
-            name="AdminNeedHelp"
-            component={AdminNavigator}
-            initialParams={{ initialRouteName: 'AdminNeedHelp' }}
-            options={{
-              drawerLabel: 'Need Help',
-              drawerIcon: ({ color, size }) => <Icon name="headset" color={color} size={size} />,
-            }}
-          />
-          <Drawer.Screen
-            name="AdminVerifications"
-            component={AdminNavigator}
-            initialParams={{ initialRouteName: 'AdminDriverVerifications' }}
-            options={{
-              drawerLabel: 'Verifications',
-              drawerIcon: ({ color, size }) => <Icon name="shield-account" color={color} size={size} />,
-            }}
-          />
-          <Drawer.Screen
-            name="AdminRefunds"
-            component={AdminNavigator}
-            initialParams={{ initialRouteName: 'AdminRefunds' }}
-            options={{
-              drawerLabel: 'Refunds',
-              drawerIcon: ({ color, size }) => <Icon name="cash-refund" color={color} size={size} />,
-            }}
-          />
-          <Drawer.Screen
-            name="AdminWithdrawals"
-            component={AdminNavigator}
-            initialParams={{ initialRouteName: 'AdminWithdrawalRequests' }}
-            options={{
-              drawerLabel: 'Withdrawals',
-              drawerIcon: ({ color, size }) => <Icon name="bank-transfer-out" color={color} size={size} />,
-            }}
-          />
-        </>
-      ) : null}
-      <Drawer.Screen
-        name="Notifications"
-        component={NotificationsScreen}
-        options={{
-          drawerLabel: 'Notifications',
-          drawerIcon: ({ color, size }) => <Icon name="bell" color={color} size={size} />,
-        }}
-      />
-      <Drawer.Screen
-        name="Support"
-        component={SupportScreen}
-        options={{
-          drawerLabel: 'Support',
-          drawerIcon: ({ color, size }) => <Icon name="headset" color={color} size={size} />,
-        }}
-      />
-      <Drawer.Screen
-        name="Referral"
-        component={ReferralScreen}
-        options={{
-          drawerLabel: 'Referral',
-          drawerIcon: ({ color, size }) => <Icon name="ticket-percent" color={color} size={size} />,
-        }}
-      />
+      {/* Only MainTabs remains as a Drawer.Screen.
+          All other menu items navigate to Stack screens inside MainNavigator. */}
     </Drawer.Navigator>
   );
 };

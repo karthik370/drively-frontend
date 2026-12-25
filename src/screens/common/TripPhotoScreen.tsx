@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, Image, Alert,
-  ActivityIndicator, ScrollView, InteractionManager,
+  ActivityIndicator, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -48,8 +48,22 @@ const TripPhotoScreen = ({ navigation, route }: any) => {
   const [loadingExisting, setLoadingExisting] = useState(true);
 
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => setScreenReady(true));
-    return () => handle.cancel();
+    let cancelled = false;
+    const markReady = () => {
+      if (!cancelled) setScreenReady(true);
+    };
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(markReady);
+      return () => {
+        cancelled = true;
+        if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id);
+      };
+    }
+    const timer = setTimeout(markReady, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   // Load existing photos
@@ -231,7 +245,7 @@ const styles = StyleSheet.create({
   },
   photoImage: { width: '100%', height: '100%', resizeMode: 'cover' },
   uploadOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center',
   },
   uploadText: { color: '#fff', fontSize: 12, marginTop: 4 },

@@ -35,9 +35,9 @@ const SOSButton = ({ bookingId, compact = false }: Props) => {
     const [isCooling, setIsCooling] = useState(false);
     const [emergencyId, setEmergencyId] = useState<string | null>(null);
 
-    const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
+    const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const holdAnimRef = useRef<Animated.CompositeAnimation | null>(null);
-    const cooldownRef = useRef<NodeJS.Timeout | null>(null);
+    const cooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // ── Pulse animation (always running) ──
     useEffect(() => {

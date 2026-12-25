@@ -22,6 +22,7 @@ import {
   BackHandler,
 } from 'react-native';
 import { WebView, WebViewNavigation } from 'react-native-webview';
+const AnyWebView = WebView as unknown as React.ComponentType<any>;
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -199,7 +200,7 @@ const KycWebViewScreen = () => {
 
       {/* WebView */}
       {!hasError ? (
-        <WebView
+        <AnyWebView
           ref={webViewRef}
           source={{ uri: verificationUrl }}
           style={styles.webView}
@@ -360,7 +361,7 @@ const styles = StyleSheet.create({
     fontSize:   15,
   },
   confirmingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.85)',
     alignItems:      'center',
     justifyContent:  'center',

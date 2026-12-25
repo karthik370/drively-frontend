@@ -249,9 +249,9 @@ const DriverMarker = React.memo(
         animFrameRef.current = null;
       }
 
-      const startTime = performance.now();
-      const tick = (now: number) => {
-        const t = Math.min((now - startTime) / ANIM_MS, 1);
+      const startTime = Date.now();
+      const tick = () => {
+        const t = Math.min((Date.now() - startTime) / ANIM_MS, 1);
         setDisplayCoord({
           latitude:  lerp(from.latitude,  target.latitude,  t),
           longitude: lerp(from.longitude, target.longitude, t),

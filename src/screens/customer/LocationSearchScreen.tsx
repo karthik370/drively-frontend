@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
@@ -286,7 +286,7 @@ const LocationSearchScreen = ({ navigation, route }: Props) => {
             <View style={styles.emptyState}>
               <Text style={styles.emptyText}>{savedAddresses.length ? 'Saved addresses will appear here' : 'Type at least 2 characters'}</Text>
             </View>
-          ) : isLoading ? null : (
+          ) : isLoading ? undefined : (
             <View style={styles.emptyState}>
               <Text style={styles.emptyText}>No results</Text>
             </View>
@@ -353,7 +353,7 @@ const styles = StyleSheet.create({
   emptyState: { paddingVertical: 24, alignItems: 'center' },
   emptyText: { color: G.textSecondary, fontSize: 14 },
   selectingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(10,10,10,0.85)',
     alignItems: 'center',
     justifyContent: 'center',

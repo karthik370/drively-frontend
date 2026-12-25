@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -6,7 +6,7 @@ import { getPendingRefunds, markRefundPaid, type PendingRefundItem } from '../..
 import { showAlert } from '../../components/common/CustomAlert';
 import { G } from '../../constants/glassStyles';
 
-const AdminRefundsScreen = () => {
+const AdminRefundsScreen = ({ navigation }: any) => {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<PendingRefundItem[]>([]);
 
@@ -30,6 +30,9 @@ const AdminRefundsScreen = () => {
   return (
     <SafeAreaView style={styles.container} edges={['top','bottom']}>
       <View style={styles.headerRow}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <Icon name="arrow-left" size={22} color="#C9A84C" />
+        </TouchableOpacity>
         <View style={styles.headerLeft}>
           <Icon name="cash-refund" size={22} color="#C9A84C" />
           <Text style={styles.title}>Refunds</Text>
@@ -60,7 +63,7 @@ const AdminRefundsScreen = () => {
               <Text style={styles.emptyTitle}>No pending refunds</Text>
               <Text style={styles.emptySub}>Refunds appear here when a customer cancels after the driver has travelled 5km.</Text>
             </View>
-          ) : null
+          ) : undefined
         }
         renderItem={({ item }) => (
           <View style={styles.item}>
@@ -124,6 +127,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   title: { fontSize: 20, fontWeight: '800', color: G.textPrimary },
   refreshBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: G.glass3 },

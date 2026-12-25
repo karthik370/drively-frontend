@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   View,
@@ -22,7 +22,7 @@ try {
 }
 
 const UserTypeSelectionScreen = ({ route, navigation }: any) => {
-  const { phoneNumber, msg91AccessToken, otpSignupToken } = route.params;
+  const { phoneNumber, msg91AccessToken, otpSignupToken, prefillReferralCode = '' } = route.params ?? {};
   const [selectedType, setSelectedType] = useState<UserType | null>(null);
 
   const handleContinue = () => {
@@ -32,6 +32,7 @@ const UserTypeSelectionScreen = ({ route, navigation }: any) => {
         userType: selectedType,
         msg91AccessToken,
         otpSignupToken,
+        prefillReferralCode, // ← forward the deep-link code
       });
     }
   };

@@ -1,4 +1,4 @@
-﻿{
+{
   "expo": {
     "name": "DriveGaadi",
     "slug": "drivemate",
@@ -6,11 +6,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/drively_logo.png",
-    "splash": {
-      "image": "./assets/drively_logo.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0A0A0A"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -92,7 +87,19 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-font",
+      "expo-secure-store",
+      "expo-sharing",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/drively_logo.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#0A0A0A"
+        }
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {

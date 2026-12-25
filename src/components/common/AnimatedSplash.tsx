@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Dimensions,
@@ -236,7 +236,7 @@ const AnimatedDot: React.FC<{ delay: number }> = ({ delay }) => {
 /* ── Styles ────────────────────────────────────── */
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: '#0A0A0A',
     justifyContent: 'center',
     alignItems: 'center',

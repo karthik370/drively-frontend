@@ -31,6 +31,16 @@ import SavedAddressesScreen from '../screens/common/SavedAddressesScreen';
 import MapPickScreen from '../screens/common/MapPickScreen';
 import SafetyScreen from '../screens/common/SafetyScreen';
 import HelpSupportScreen from '../screens/common/HelpSupportScreen';
+import NotificationsScreen from '../screens/common/NotificationsScreen';
+import SupportScreen from '../screens/common/SupportScreen';
+
+// Admin screens — moved from DrawerNavigator to Stack for iOS swipe-back support
+import AdminNeedHelpInboxScreen from '../screens/admin/AdminNeedHelpInboxScreen';
+import AdminDriverVerificationsScreen from '../screens/admin/AdminDriverVerificationsScreen';
+import AdminDriverVerificationDetailScreen from '../screens/admin/AdminDriverVerificationDetailScreen';
+import AdminRefundsScreen from '../screens/admin/AdminRefundsScreen';
+import AdminWithdrawalRequestsScreen from '../screens/admin/AdminWithdrawalRequestsScreen';
+import AdminBookingsScreen from '../screens/admin/AdminBookingsScreen';
 import TermsScreen from '../screens/common/TermsScreen';
 import PrivacyPolicyScreen from '../screens/common/PrivacyPolicyScreen';
 import EmergencyContactsScreen from '../screens/common/EmergencyContactsScreen';
@@ -283,6 +293,16 @@ const MainNavigator = () => {
       <Stack.Screen name="MapPick" component={MapPickScreen} />
       <Stack.Screen name="Safety" component={SafetyScreen} />
       <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
+      <Stack.Screen name="Support" component={SupportScreen} />
+
+      {/* Admin screens — now Stack screens so iOS swipe-back & goBack() work */}
+      <Stack.Screen name="AdminNeedHelp" component={AdminNeedHelpInboxScreen} />
+      <Stack.Screen name="AdminDriverVerifications" component={AdminDriverVerificationsScreen} />
+      <Stack.Screen name="AdminDriverVerificationDetail" component={AdminDriverVerificationDetailScreen} />
+      <Stack.Screen name="AdminRefunds" component={AdminRefundsScreen} />
+      <Stack.Screen name="AdminWithdrawalRequests" component={AdminWithdrawalRequestsScreen} />
+      <Stack.Screen name="AdminBookings" component={AdminBookingsScreen} />
       <Stack.Screen name="Terms" component={TermsScreen} />
       <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
       <Stack.Screen name="Rewards" component={RewardsScreen} />

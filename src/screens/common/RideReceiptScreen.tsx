@@ -93,9 +93,12 @@ const RideReceiptScreen = ({ navigation, route }: Props) => {
 
     // Discounts (subtracted from fare.total)
     const promoDiscount      = Number(discounts?.promoDiscount || 0);
+    const promoCodeApplied   = String(discounts?.promoCode || '').trim();
+    const promoCashback      = Number(discounts?.promoCashback ?? discounts?.walletCashback ?? 0);
     const membershipDiscount = Number(discounts?.membershipDiscount || 0);
     const streakDiscount     = Number(discounts?.streakDiscount || 0);
     const totalDiscount      = Number(booking?.discountAmount || (promoDiscount + membershipDiscount + streakDiscount) || 0);
+    const walletDeduction    = Number(breakdown?.walletDeduction || 0);
 
     // Experienced driver fee (added AFTER discounts)
     const experiencedFee    = Number(booking?.experiencedDriverFee || breakdown?.experiencedDriverFee || 0);
@@ -103,7 +106,7 @@ const RideReceiptScreen = ({ navigation, route }: Props) => {
     // Flags
     const hasBaseExtras  = oneWayCharge + extraKmCharge + extraMinuteCharge + extraHourCharge + extraReturnKmCharge > 0;
     const hasNightOrFees = nightCharge + taxesFee > 0;
-    const hasDiscounts   = totalDiscount > 0;
+    const hasDiscounts   = totalDiscount > 0 || walletDeduction > 0 || promoCashback > 0;
 
     // Always use the server-computed total (source of truth)
     const displayTotal = Number(booking?.totalAmount || 0);
@@ -289,7 +292,20 @@ const RideReceiptScreen = ({ navigation, route }: Props) => {
                                 <Text style={[styles.sectionHeaderText, { color: '#10b981' }]}>Discounts Applied 🎉</Text>
                             </View>
                             {promoDiscount > 0 && (
-                                <FareRow icon="ticket-percent-outline" label="Promo / coupon discount" value={promoDiscount} isDiscount />
+                                <FareRow
+                                    icon="ticket-percent-outline"
+                                    label={promoCodeApplied ? `Promo discount (${promoCodeApplied})` : 'Promo / coupon discount'}
+                                    value={promoDiscount}
+                                    isDiscount
+                                />
+                            )}
+                            {promoCashback > 0 && (
+                                <FareRow
+                                    icon="wallet-giftcard"
+                                    label={`Wallet cashback (${promoCodeApplied || 'Promo'})`}
+                                    value={promoCashback}
+                                    isDiscount
+                                />
                             )}
                             {membershipDiscount > 0 && (
                                 <FareRow
@@ -307,6 +323,14 @@ const RideReceiptScreen = ({ navigation, route }: Props) => {
                                     isDiscount
                                 />
                             )}
+                            {walletDeduction > 0 && (
+                                <FareRow
+                                    icon="wallet-outline"
+                                    label="Wallet balance used"
+                                    value={walletDeduction}
+                                    isDiscount
+                                />
+                            )}
                         </>
                     )}
 
@@ -318,8 +342,11 @@ const RideReceiptScreen = ({ navigation, route }: Props) => {
                         <View style={styles.totalPayableRow}>
                             <View style={{ flex: 1 }}>
                                 <Text style={styles.totalPayableLabel}>Total Payable</Text>
-                                {hasDiscounts && (
-                                    <Text style={styles.savedText}>You saved ₹{Math.round(totalDiscount)} 🎉</Text>
+                                {totalDiscount > 0 && (
+                                    <Text style={styles.savedText}>
+                                        You saved ₹{Math.round(totalDiscount)}
+                                        {promoCashback > 0 ? ` + ₹${Math.round(promoCashback)} cashback` : ''} 🎉
+                                    </Text>
                                 )}
                             </View>
                             <Text style={styles.totalPayableValue}>₹{Math.round(displayTotal)}</Text>

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { InteractionManager } from 'react-native';
 import {
   ActivityIndicator,
   Alert,
@@ -118,10 +117,22 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
   // ── Screen-ready gate: defer heavy work until navigation transition completes ──
   const [screenReady, setScreenReady] = useState(false);
   useEffect(() => {
-    const handle = InteractionManager.runAfterInteractions(() => {
-      setScreenReady(true);
-    });
-    return () => handle.cancel();
+    let cancelled = false;
+    const markReady = () => {
+      if (!cancelled) setScreenReady(true);
+    };
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(markReady);
+      return () => {
+        cancelled = true;
+        if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id);
+      };
+    }
+    const timer = setTimeout(markReady, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const [isLoadingRoute, setIsLoadingRoute] = useState(false);
@@ -133,8 +144,15 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
   const [requestedHours, setRequestedHours] = useState<number>(1);
   const [hoursInputText, setHoursInputText] = useState<string>('1');
   const [promoCode, setPromoCode] = useState<string>('');
-  const [promoInfo, setPromoInfo] = useState<{ code: string; discountAmount: number; finalAmount: number } | null>(null);
+  const [promoInfo, setPromoInfo] = useState<{
+    code: string;
+    discountAmount: number;
+    walletCashback: number;
+    finalAmount: number;
+  } | null>(null);
+  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
   const [requireExperienced, setRequireExperienced] = useState(false);
+  const [useWallet, setUseWallet] = useState(false);
   const [mapSelectTarget, setMapSelectTarget] = useState<'pickup' | 'drop'>('pickup');
   const [isPicking, setIsPicking] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -789,10 +807,87 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
     };
   }, [LOCAL_PACKAGES, outstationTripType, routeInfo, requestedHours, scheduledTime, timingMode, tripType, requireExperienced]);
 
+  // Base fare before experienced driver fee (matches backend fare.total for exact promo/discount consistency)
+  const estimateBaseFare = useMemo(() => {
+    const expFee = Number((estimate as any).experiencedFee || 0);
+    return Math.max(0, Math.round((estimate.total - expFee) * 100) / 100);
+  }, [estimate.total, (estimate as any).experiencedFee]);
+
+  // Single source of truth for all fare numbers shown in RideConfirmScreen
+  const fareSummary = useMemo(() => {
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const expFee = Number((estimate as any).experiencedFee || 0);
+    const promoDiscount = promoInfo ? Math.min(promoInfo.discountAmount, estimateBaseFare) : 0;
+    const promoCashback = promoInfo ? Number(promoInfo.walletCashback || 0) : 0;
+    const autoDiscount = promoInfo ? 0 : Math.min(Number(discountPreview?.totalDiscount || 0), estimateBaseFare);
+    const totalDiscount = round2(promoDiscount + autoDiscount);
+    const afterDiscounts = Math.max(0, round2(estimateBaseFare - totalDiscount + expFee));
+    const availableWallet = Math.max(0, Number(walletBalance || 0));
+    const walletApplied = useWallet && paymentMethod !== 'WALLET'
+      ? Math.min(availableWallet, afterDiscounts)
+      : 0;
+    const walletAppliedRounded = round2(walletApplied);
+    const payableTotal = Math.max(0, round2(afterDiscounts - walletAppliedRounded));
+
+    return {
+      baseFare: estimateBaseFare,
+      experiencedFee: expFee,
+      promoDiscount: round2(promoDiscount),
+      promoCashback: round2(promoCashback),
+      autoDiscount: round2(autoDiscount),
+      totalDiscount,
+      afterDiscounts,
+      walletApplied: walletAppliedRounded,
+      payableTotal,
+    };
+  }, [estimate, estimateBaseFare, promoInfo, discountPreview, walletBalance, useWallet, paymentMethod]);
+
+  const applyPromoCode = useCallback(async (rawCode: string, silent = false) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) {
+      if (!silent) showAlert('Promo', 'Select or enter a promo code first');
+      return;
+    }
+    if (estimateBaseFare <= 0) {
+      if (!silent) showAlert('Promo', 'Select pickup and drop locations first');
+      return;
+    }
+    setIsApplyingPromo(true);
+    try {
+      const res = await validatePromoCode(code, estimateBaseFare);
+      setPromoCode(res.code);
+      setPromoInfo({
+        code: res.code,
+        discountAmount: res.discountAmount,
+        walletCashback: Number(res.walletCashback || 0),
+        finalAmount: res.finalAmount,
+      });
+      if (!silent) {
+        const cb = Number(res.walletCashback || 0);
+        showAlert(
+          'Promo Applied',
+          cb > 0
+            ? `${res.code}: ₹${Math.round(res.discountAmount)} instant discount + ₹${Math.round(cb)} wallet cashback after trip!`
+            : `${res.code}: ₹${Math.round(res.discountAmount)} discount applied!`
+        );
+      }
+    } catch (e: any) {
+      setPromoInfo(null);
+      if (!silent) showAlert('Promo', e?.message || 'Invalid promo code');
+    } finally {
+      setIsApplyingPromo(false);
+    }
+  }, [estimateBaseFare]);
+
+  // Clear stale promo only when base fare actually changes (fixes bug where promoInfo cleared itself immediately)
+  const prevBaseFareRef = useRef<number>(estimateBaseFare);
   useEffect(() => {
-    if (!promoInfo) return;
-    setPromoInfo(null);
-  }, [estimate.total, promoInfo]);
+    if (prevBaseFareRef.current === estimateBaseFare) return;
+    prevBaseFareRef.current = estimateBaseFare;
+    if (promoInfo) {
+      void applyPromoCode(promoInfo.code, true);
+    }
+  }, [estimateBaseFare, promoInfo, applyPromoCode]);
 
   // Fetch discount preview when fare changes
   useEffect(() => {
@@ -943,10 +1038,10 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
       }
     }
 
-    if (paymentMethod === 'WALLET' && walletBalance < estimate.total) {
+    if (paymentMethod === 'WALLET' && walletBalance < fareSummary.afterDiscounts) {
       showAlert(
         'Insufficient Wallet Balance',
-        `Your wallet balance (₹${walletBalance.toFixed(0)}) is less than the estimated fare (₹${estimate.total}). Please top up your wallet or choose a different payment method.`,
+        `Your wallet balance (₹${walletBalance.toFixed(0)}) is less than the fare (₹${Math.round(fareSummary.afterDiscounts)}). Please top up your wallet, tick "Use Wallet Balance" with Cash/UPI, or choose another method.`,
       );
       return;
     }
@@ -991,12 +1086,19 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
         outstationTripType: tripType === TripType.OUTSTATION ? outstationTripType : undefined,
         requestedHours,
         scheduledTime: timingMode === 'SCHEDULED' && scheduledTime ? scheduledTime.toISOString() : undefined,
-        promoCode: promoCode.trim() ? promoCode.trim() : undefined,
+        promoCode: promoInfo?.code || undefined,
         requireExperienced,
+        useWallet: useWallet && paymentMethod !== 'WALLET' && fareSummary.walletApplied > 0,
       };
 
       const res = await api.post('/bookings', payload);
       const created = (res.data?.data ?? res.data) as any;
+
+      // Keep local wallet balance in sync after atomic server deduction
+      if (fareSummary.walletApplied > 0 && useWallet && paymentMethod !== 'WALLET') {
+        setWalletBalance((prev) => Math.max(0, Math.round((prev - fareSummary.walletApplied) * 100) / 100));
+        setUseWallet(false);
+      }
 
       // Mark booking as created to prevent duplicates
       bookingCreatedRef.current = true;
@@ -1020,7 +1122,7 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
           totalAmount:
             typeof created?.totalAmount === 'number'
               ? created.totalAmount
-              : Number(created?.totalAmount || estimate.total || 0),
+              : Number(created?.totalAmount ?? fareSummary.payableTotal),
           paymentMethod: paymentMethod === 'WALLET' ? PaymentMethod.WALLET
             : paymentMethod === 'UPI' ? PaymentMethod.UPI
               : paymentMethod === 'CARD' ? PaymentMethod.CARD
@@ -1299,48 +1401,61 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
             </TouchableOpacity>
           ) : null}
 
-          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Promo</Text>
+          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Promo Code</Text>
           <View style={styles.promoRow}>
             <TouchableOpacity
-              style={styles.promoBtn}
+              style={[styles.promoBtn, promoInfo ? styles.promoBtnApplied : null]}
               onPress={() =>
                 navigation.navigate('PromoCodes', {
                   onSelect: (code: string) => {
                     setPromoCode(code);
-                    setPromoInfo(null);
+                    void applyPromoCode(code, false);
                   },
                 })
               }
             >
-              <Icon name="ticket-percent" size={18} color="#C9A84C" />
-              <Text style={styles.promoBtnText}>{promoCode ? promoCode : 'Select promo code'}</Text>
+              <Icon name="ticket-percent" size={18} color={promoInfo ? '#10b981' : '#C9A84C'} />
+              <Text style={[styles.promoBtnText, promoInfo ? { color: '#10b981' } : null]} numberOfLines={1}>
+                {promoInfo ? `${promoInfo.code} applied` : promoCode ? promoCode : 'Select promo code'}
+              </Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.promoApply}
-              onPress={async () => {
-                const code = promoCode.trim();
-                if (!code) {
-                  showAlert('Promo', 'Select a promo code first');
-                  return;
-                }
-                try {
-                  const res = await validatePromoCode(code, estimate.total);
-                  setPromoInfo({ code: res.code, discountAmount: res.discountAmount, finalAmount: res.finalAmount });
-                  showAlert('Promo', `Applied. Discount: ₹${res.discountAmount}`);
-                } catch (e: any) {
+            {promoInfo ? (
+              <TouchableOpacity
+                style={styles.promoRemove}
+                onPress={() => {
+                  setPromoCode('');
                   setPromoInfo(null);
-                  showAlert('Promo', e?.message || 'Invalid promo code');
-                }
-              }}
-            >
-              <Text style={styles.promoApplyText}>Apply</Text>
-            </TouchableOpacity>
+                }}
+              >
+                <Icon name="close" size={18} color="#ef4444" />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[styles.promoApply, isApplyingPromo ? { opacity: 0.6 } : null]}
+                disabled={isApplyingPromo}
+                onPress={() => void applyPromoCode(promoCode, false)}
+              >
+                <Text style={styles.promoApplyText}>{isApplyingPromo ? '…' : 'Apply'}</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {promoInfo ? (
             <View style={styles.promoInfoCard}>
-              <Text style={styles.promoInfoText}>Discount: ₹{promoInfo.discountAmount.toFixed(0)}</Text>
-              <Text style={styles.promoInfoText}>Payable: ₹{promoInfo.finalAmount.toFixed(0)}</Text>
+              <View style={styles.promoInfoRow}>
+                <Icon name="check-circle" size={15} color="#10b981" />
+                <Text style={styles.promoInfoText}>
+                  ₹{Math.round(promoInfo.discountAmount)} instant off
+                  {promoInfo.walletCashback > 0
+                    ? `  +  ₹${Math.round(promoInfo.walletCashback)} wallet cashback`
+                    : ''}
+                </Text>
+              </View>
+              {promoInfo.walletCashback > 0 ? (
+                <Text style={styles.promoInfoSub}>
+                  Cashback is added to your wallet after trip completion for your next ride.
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
@@ -1606,24 +1721,54 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
           <Text style={styles.sectionTitle}>Payment</Text>
           <PaymentMethodSelector
             selected={paymentMethod}
-            onSelect={setPaymentMethod}
+            onSelect={(method) => {
+              setPaymentMethod(method);
+              if (method === 'WALLET') setUseWallet(false);
+            }}
             walletBalance={walletBalance}
           />
 
+          {paymentMethod !== 'WALLET' ? (
+            <TouchableOpacity
+              style={[
+                styles.walletToggleRow,
+                useWallet && walletBalance > 0 ? styles.walletToggleRowActive : null,
+                walletBalance <= 0 ? { opacity: 0.55 } : null,
+              ]}
+              activeOpacity={0.75}
+              disabled={walletBalance <= 0}
+              onPress={() => setUseWallet((prev) => !prev)}
+            >
+              <View style={[styles.walletIconBox, useWallet && walletBalance > 0 ? { backgroundColor: 'rgba(16,185,129,0.16)' } : null]}>
+                <Icon name="wallet-outline" size={18} color={useWallet && walletBalance > 0 ? '#10b981' : '#C9A84C'} />
+              </View>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={styles.walletToggleTitle} numberOfLines={1}>
+                  Use Wallet Balance
+                </Text>
+                <Text style={styles.walletToggleSub} numberOfLines={1}>
+                  {walletBalance > 0
+                    ? useWallet
+                      ? `Applying ₹${Math.round(fareSummary.walletApplied)} of ₹${Math.round(walletBalance)} available`
+                      : `Available: ₹${Math.round(walletBalance)}`
+                    : 'No balance yet (earn cashback with FIRSTRIDE)'}
+                </Text>
+              </View>
+              {useWallet && fareSummary.walletApplied > 0 ? (
+                <Text style={styles.walletAppliedPill}>-₹{Math.round(fareSummary.walletApplied)}</Text>
+              ) : null}
+              <View style={[styles.checkboxContainer, useWallet && walletBalance > 0 ? styles.checkboxActiveGreen : null]}>
+                {useWallet && walletBalance > 0 ? <Icon name="check" size={14} color="#ffffff" /> : null}
+              </View>
+            </TouchableOpacity>
+          ) : null}
+
           <View style={styles.fareCardPro}>
             <View style={styles.fareHeaderPro}>
-              <View>
+              <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.fareHeaderLabel}>Estimated Fare</Text>
-                <Text style={styles.fareHeaderTotal}>
-                  ₹{(() => {
-                    let total = estimate.total;
-                    if (promoInfo) {
-                      total = promoInfo.finalAmount;
-                    } else if (discountPreview && discountPreview.totalDiscount > 0) {
-                      total = Math.max(0, total - discountPreview.totalDiscount);
-                    }
-                    return Math.round(total);
-                  })()}
+                <Text style={styles.fareHeaderTotal} numberOfLines={1} adjustsFontSizeToFit>
+                  ₹{Math.round(fareSummary.payableTotal)}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end', gap: 4 }}>
@@ -1728,14 +1873,24 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
               </View>
               {/* Discount section: show promo OR auto-discounts — not both simultaneously */}
               {promoInfo ? (
-                // Promo code applied — show only the promo saving
-                <View style={styles.fareRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
-                    <Icon name="tag" size={14} color="#10b981" />
-                    <Text style={styles.fareLabel}>Promo Discount ({promoInfo.code})</Text>
+                <>
+                  <View style={styles.fareRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
+                      <Icon name="tag" size={14} color="#10b981" />
+                      <Text style={styles.fareLabel} numberOfLines={1}>Promo ({promoInfo.code})</Text>
+                    </View>
+                    <Text style={[styles.fareValue, { color: '#10b981' }]}>-₹{Math.round(fareSummary.promoDiscount)}</Text>
                   </View>
-                  <Text style={[styles.fareValue, { color: '#10b981' }]}>-₹{promoInfo.discountAmount.toFixed(0)}</Text>
-                </View>
+                  {fareSummary.promoCashback > 0 ? (
+                    <View style={styles.fareRow}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
+                        <Icon name="wallet-giftcard" size={14} color="#C9A84C" />
+                        <Text style={styles.fareLabel} numberOfLines={1}>Wallet Cashback (post-trip)</Text>
+                      </View>
+                      <Text style={[styles.fareValue, { color: '#C9A84C' }]}>+₹{Math.round(fareSummary.promoCashback)}</Text>
+                    </View>
+                  ) : null}
+                </>
               ) : (
                 // No promo — show auto membership/streak discounts
                 <>
@@ -1759,6 +1914,15 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                   ) : null}
                 </>
               )}
+              {fareSummary.walletApplied > 0 ? (
+                <View style={styles.fareRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
+                    <Icon name="wallet-outline" size={14} color="#10b981" />
+                    <Text style={styles.fareLabel} numberOfLines={1}>Wallet Balance Used</Text>
+                  </View>
+                  <Text style={[styles.fareValue, { color: '#10b981' }]}>-₹{Math.round(fareSummary.walletApplied)}</Text>
+                </View>
+              ) : null}
               {discountPreview?.isPremium && requireExperienced ? (
                 <View style={[styles.fareRow, { backgroundColor: 'rgba(201,168,76,0.08)', borderRadius: 8, padding: 8, marginVertical: 4 }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
@@ -1769,18 +1933,10 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                 </View>
               ) : null}
               <View style={[styles.fareRow, styles.fareRowTotal]}>
-                <Text style={styles.fareTotalLabel}>Total</Text>
-                <Text style={styles.fareTotalValue}>₹{(() => {
-                    let total = estimate.total;
-                    if (promoInfo) {
-                      // Promo is applied — use promoInfo.finalAmount (promo already deducted)
-                      total = promoInfo.finalAmount;
-                    } else if (discountPreview && discountPreview.totalDiscount > 0) {
-                      // No promo — apply auto-discounts
-                      total = Math.max(0, total - discountPreview.totalDiscount);
-                    }
-                    return Math.round(total);
-                  })()}</Text>
+                <Text style={styles.fareTotalLabel}>Total Payable</Text>
+                <Text style={styles.fareTotalValue} numberOfLines={1} adjustsFontSizeToFit>
+                  ₹{Math.round(fareSummary.payableTotal)}
+                </Text>
               </View>
             </View>
           </View>
@@ -2123,7 +2279,20 @@ const styles = StyleSheet.create({
     borderColor: G.border3,
     backgroundColor: G.bg,
   },
-  promoBtnText: { color: G.textPrimary, fontWeight: '800' },
+  promoBtnText: { color: G.textPrimary, fontWeight: '800', flexShrink: 1 },
+  promoBtnApplied: {
+    borderColor: 'rgba(16,185,129,0.5)',
+    backgroundColor: 'rgba(16,185,129,0.08)',
+  },
+  promoRemove: {
+    width: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.35)',
+    backgroundColor: 'rgba(239,68,68,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   promoApply: {
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -2138,10 +2307,54 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(16,185,129,0.3)',
-    padding: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     marginBottom: 12,
   },
-  promoInfoText: { color: '#10b981', fontWeight: '700' },
+  promoInfoRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  promoInfoText: { color: '#10b981', fontWeight: '800', fontSize: 13, flexShrink: 1 },
+  promoInfoSub: { color: '#A3A3A3', fontSize: 11, marginTop: 4, lineHeight: 15 },
+  walletToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: G.border3,
+    backgroundColor: G.bg,
+    marginTop: 8,
+    marginBottom: 12,
+    gap: 10,
+  },
+  walletToggleRowActive: {
+    borderColor: 'rgba(16,185,129,0.45)',
+    backgroundColor: 'rgba(16,185,129,0.06)',
+  },
+  walletIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(201,168,76,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  walletToggleTitle: { color: G.textPrimary, fontWeight: '700', fontSize: 13 },
+  walletToggleSub: { color: '#8A8A8A', fontSize: 11, marginTop: 1 },
+  walletAppliedPill: {
+    color: '#10b981',
+    backgroundColor: 'rgba(16,185,129,0.14)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '800',
+    overflow: 'hidden',
+  },
+  checkboxActiveGreen: {
+    backgroundColor: '#10b981',
+    borderColor: '#10b981',
+  },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

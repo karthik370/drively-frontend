@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
@@ -46,6 +46,9 @@ const AdminDriverVerificationsScreen = ({ navigation }: any) => {
   return (
     <SafeAreaView edges={['top','bottom']} style={styles.container}>
       <View style={styles.header}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <Icon name="arrow-left" size={22} color="#C9A84C" />
+        </TouchableOpacity>
         <Text style={styles.title}>Driver Verifications</Text>
         <TouchableOpacity style={styles.refreshBtn} onPress={() => void onRefresh()}>
           <Icon name="refresh" size={20} color="#C9A84C" />
@@ -113,7 +116,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: G.border3,
   },
-  title: { fontSize: 18, fontWeight: '900', color: G.textPrimary },
+  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, fontSize: 18, fontWeight: '900', color: G.textPrimary, marginLeft: 4 },
   refreshBtn: { padding: 10 },
   list: { padding: 14 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },

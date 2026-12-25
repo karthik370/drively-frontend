@@ -1,18 +1,28 @@
-﻿import React from 'react';
+import React from 'react';
 import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { APP_CONFIG } from '../../constants/config';
 import { G } from '../../constants/glassStyles';
 
-const SupportScreen = () => {
+const SupportScreen = ({ navigation }: any) => {
   return (
     <SafeAreaView style={styles.container} edges={['top','bottom']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.headerRow}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => navigation.goBack()}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Icon name="arrow-left" size={22} color="#C9A84C" />
+        </TouchableOpacity>
         <View style={styles.header}>
           <Icon name="headset" size={22} color="#C9A84C" />
           <Text style={styles.title}>Support</Text>
         </View>
+        <View style={{ width: 40 }} />
+      </View>
+      <ScrollView contentContainerStyle={styles.content}>
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Need help?</Text>
@@ -53,6 +63,19 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 12,
+  },
+  headerRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   header: {
     flexDirection: 'row',

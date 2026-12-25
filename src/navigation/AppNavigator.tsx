@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus, ActivityIndicator, View, StyleSheet, Linking } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { navigationTheme } from '../theme';
@@ -28,10 +28,11 @@ import socketService from '../services/socketService';
 const Stack = createNativeStackNavigator();
 
 const navigationRef = createNavigationContainerRef<any>();
+const REFERRAL_CODE_STORE_KEY = 'pendingReferralCode';
 
-// Deep linking configuration for trip sharing
+// Deep linking configuration for trip sharing + referral codes
 const linking = {
-  prefixes: ['drivegaadi://', 'https://v3.kurnm.click'],
+  prefixes: ['drivegaadi://', 'https://dg.arkotech.net'],
   config: {
     screens: {
       Main: {
@@ -49,6 +50,7 @@ const linking = {
   },
   // Handle URLs that don't match config — manual parsing
   getStateFromPath: (path: string) => {
+    // ── Trip share link: /track/TOKEN ──────────────────────────────────
     const trackMatch = path.match(/^\/?track\/([a-zA-Z0-9]+)/);
     if (trackMatch) {
       return {
@@ -74,9 +76,20 @@ const linking = {
         ],
       };
     }
+
+    // ── Referral code link: /ref/CODE ──────────────────────────────────
+    // Codes: DMC (customer), DMD (driver-to-driver), DMX (driver-to-customer)
+    // Save to SecureStore so SignupScreen can pre-fill the field after phone/OTP
+    const refMatch = path.match(/^\/?ref\/([A-Z0-9_]+)/i);
+    if (refMatch) {
+      const referralCode = refMatch[1].toUpperCase();
+      SecureStore.setItemAsync(REFERRAL_CODE_STORE_KEY, referralCode).catch(() => {});
+    }
+
     return undefined;
   },
 };
+
 
 const EXPO_PUSH_TOKEN_KEY = 'expoPushToken';
 
@@ -300,6 +313,24 @@ const AppNavigator = () => {
       sub.remove();
     };
   }, [booking?.id, booking?.status, isAuthenticated]);
+
+  // Handle tapping a push notification — navigate to the relevant screen
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response?.notification?.request?.content?.data as any;
+      if (!data) return;
+      if (!navigationRef.isReady()) return;
+
+      if (data?.type === 'admin_new_booking') {
+        // Navigate admin to the Live Bookings screen
+        (navigationRef as any).navigate('Main', {
+          screen: 'MainTabs',
+          params: { screen: 'AdminBookings' },
+        });
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   if (isBootLoading) {
     return (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   View,
@@ -18,6 +18,9 @@ import { showAlert } from '../../components/common/CustomAlert';
 import { G } from '../../constants/glassStyles';
 import { applyReferralCode } from '../../services/api';
 import { MSG91_TOKEN_AUTH, MSG91_WIDGET_ID } from '../../constants/config';
+import * as SecureStore from 'expo-secure-store';
+
+const REFERRAL_CODE_STORE_KEY = 'pendingReferralCode';
 
 const SignupScreen = ({ route, navigation }: any) => {
   const {
@@ -40,6 +43,18 @@ const SignupScreen = ({ route, navigation }: any) => {
   });
   const [referralCode, setReferralCode] = useState(prefillReferralCode || '');
   const [isLoading, setIsLoading] = useState(false);
+
+  // Load pending referral code from SecureStore if not already pre-filled
+  // This handles the case where user tapped a referral deep link before signing up
+  useEffect(() => {
+    if (prefillReferralCode) return; // already have one from route params
+    SecureStore.getItemAsync(REFERRAL_CODE_STORE_KEY).then((saved) => {
+      if (saved) {
+        setReferralCode(saved.toUpperCase());
+        SecureStore.deleteItemAsync(REFERRAL_CODE_STORE_KEY).catch(() => {});
+      }
+    }).catch(() => {});
+  }, [prefillReferralCode]);
 
   // ── Re-verification when otpSignupToken expires ────────────────────────────
   // Sends a fresh OTP to the same phone, then navigates to OtpVerification

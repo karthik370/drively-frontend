@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -22,6 +22,13 @@ const NotificationsScreen = ({ navigation }: any) => {
   return (
     <SafeAreaView style={styles.container} edges={['top','bottom']}>
       <View style={styles.headerRow}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => navigation.goBack()}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Icon name="arrow-left" size={22} color="#C9A84C" />
+        </TouchableOpacity>
         <View style={styles.header}>
           <Icon name="bell" size={22} color="#C9A84C" />
           <Text style={styles.title}>Notifications</Text>
@@ -100,6 +107,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontSize: 20,

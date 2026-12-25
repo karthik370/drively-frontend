@@ -143,7 +143,19 @@ const BookingDetailsScreen = ({ navigation, route }: any) => {
     // Customers see all discount breakdown lines.
     if (!isViewingAsDriver) {
       const promoDiscount = Number(pb?.discounts?.promoDiscount || 0);
-      if (promoDiscount > 0) rows.push({ label: 'Promo / coupon discount', value: `-${fmt(promoDiscount)}`, negative: true });
+      const promoCodeLabel = String(pb?.discounts?.promoCode || '').trim();
+      if (promoDiscount > 0) rows.push({
+        label: promoCodeLabel ? `Promo discount (${promoCodeLabel})` : 'Promo / coupon discount',
+        value: `-${fmt(promoDiscount)}`,
+        negative: true,
+      });
+
+      const promoCashback = Number(pb?.discounts?.promoCashback ?? pb?.discounts?.walletCashback ?? 0);
+      if (promoCashback > 0) rows.push({
+        label: `Wallet cashback (${promoCodeLabel || 'Promo'})`,
+        value: `+${fmt(promoCashback)}`,
+        negative: true,
+      });
 
       const membershipDiscount = Number(pb?.discounts?.membershipDiscount || pb?.membershipDiscount || 0);
       const membershipType = String(pb?.discounts?.membershipType || '').trim();

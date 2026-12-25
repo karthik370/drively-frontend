@@ -908,6 +908,7 @@ export type CreateBookingRequest = {
   specialRequests?: string;
   promoCode?: string;
   requireExperienced?: boolean;
+  useWallet?: boolean;
 };
 
 export const createBooking = async (bookingData: CreateBookingRequest): Promise<any> => {
@@ -942,6 +943,7 @@ export const createBooking = async (bookingData: CreateBookingRequest): Promise<
       specialRequests: bookingData.specialRequests,
       promoCode: bookingData.promoCode,
       requireExperienced: bookingData.requireExperienced,
+      useWallet: bookingData.useWallet,
     };
 
     const res = await api.post<ApiResponse<any>>('/bookings', payload);
@@ -1125,6 +1127,8 @@ export type Promotion = {
   value: number;
   maxDiscount: number | null;
   minOrderValue: number;
+  walletCashback?: number;
+  totalBenefit?: number;
   description: string | null;
   termsConditions: string | null;
   validUntil: string;
@@ -1135,6 +1139,8 @@ export type PromoValidationResult = {
   code: string;
   type: string;
   discountAmount: number;
+  walletCashback?: number;
+  totalBenefit?: number;
   finalAmount: number;
 };
 
@@ -1147,6 +1153,8 @@ export const listActivePromotions = async (): Promise<Promotion[]> => {
       value: Number(p?.value || 0),
       maxDiscount: p?.maxDiscount === null || p?.maxDiscount === undefined ? null : Number(p.maxDiscount),
       minOrderValue: Number(p?.minOrderValue || 0),
+      walletCashback: Number(p?.walletCashback || 0),
+      totalBenefit: Number(p?.totalBenefit || p?.value || 0),
     }));
   } catch (error) {
     return handleAxiosError(error);
@@ -1160,6 +1168,8 @@ export const validatePromoCode = async (code: string, amount: number): Promise<P
     return {
       ...data,
       discountAmount: Number((data as any)?.discountAmount || 0),
+      walletCashback: Number((data as any)?.walletCashback || 0),
+      totalBenefit: Number((data as any)?.totalBenefit || (data as any)?.discountAmount || 0),
       finalAmount: Number((data as any)?.finalAmount || 0),
     };
   } catch (error) {
@@ -1646,6 +1656,15 @@ export const getReferralStats = async (): Promise<any> => {
   }
 };
 
+export const getCustomerReferralStats = async (): Promise<any> => {
+  try {
+    const res = await api.get<ApiResponse<any>>('/features/referral/customer-referral-stats');
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
 // ── Driver Incentives ───────────────────────────────────────────────
 
 export const getDriverIncentives = async (): Promise<any[]> => {
@@ -1795,6 +1814,25 @@ export const adminApprovePayout = async (payoutId: string): Promise<any> => {
 export const adminRejectPayout = async (payoutId: string, reason?: string): Promise<any> => {
   try {
     const res = await api.post<ApiResponse<any>>(`/admin/payouts/${payoutId}/reject`, { reason: reason || 'Rejected by admin' });
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+/** [Admin] Get all bookings for the live monitor screen */
+export const getAdminBookings = async (params?: {
+  limit?: number;
+  offset?: number;
+  status?: string;
+}): Promise<any[]> => {
+  try {
+    const query = new URLSearchParams();
+    if (params?.limit)  query.set('limit',  String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    if (params?.status) query.set('status', params.status);
+    const qs = query.toString();
+    const res = await api.get<ApiResponse<any[]>>(`/admin/bookings${qs ? `?${qs}` : ''}`);
     return unwrap(res);
   } catch (error) {
     return handleAxiosError(error);

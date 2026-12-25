@@ -56,11 +56,9 @@ const AdminNeedHelpInboxScreen = ({ navigation, route }: any) => {
     <SafeAreaView style={styles.container} edges={['top','bottom']}>
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
-          {filterBookingId ? (
-            <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 4 }}>
-              <Icon name="arrow-left" size={20} color="#C9A84C" />
-            </TouchableOpacity>
-          ) : null}
+          <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 4 }} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="arrow-left" size={20} color="#C9A84C" />
+          </TouchableOpacity>
           <Icon name="headset" size={22} color="#C9A84C" />
           <View>
             <Text style={styles.title}>Need Help</Text>
@@ -99,7 +97,7 @@ const AdminNeedHelpInboxScreen = ({ navigation, route }: any) => {
                   : 'When customers or drivers tap "Need Help", chats will appear here.'}
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         renderItem={({ item }) => {
           const b = item.booking;

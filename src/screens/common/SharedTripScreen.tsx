@@ -52,14 +52,14 @@ const SharedTripScreen: React.FC<SharedTripScreenProps> = ({ route, navigation }
   const shareToken = route?.params?.shareToken || '';
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
-  const pollRef = useRef<NodeJS.Timeout | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pulseAnim] = useState(new Animated.Value(1));
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tripData, setTripData] = useState<any>(null);
   const [tripEnded, setTripEnded] = useState(false);
-  const autoCloseRef = useRef<NodeJS.Timeout | null>(null);
+  const autoCloseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchTripData = useCallback(async () => {
     if (!shareToken) return;
@@ -146,7 +146,7 @@ const SharedTripScreen: React.FC<SharedTripScreenProps> = ({ route, navigation }
   if (loading) {
     return (
       <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <StatusBar barStyle="light-content" backgroundColor={G.bg} />
+        <StatusBar barStyle="light-content" />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={G.accent} />
           <Text style={styles.loadingText}>Loading trip…</Text>
@@ -158,7 +158,7 @@ const SharedTripScreen: React.FC<SharedTripScreenProps> = ({ route, navigation }
   if (error || !tripData) {
     return (
       <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <StatusBar barStyle="light-content" backgroundColor={G.bg} />
+        <StatusBar barStyle="light-content" />
         <View style={styles.errorContainer}>
           <Icon name="link-variant-off" size={56} color={G.textMuted} />
           <Text style={styles.errorTitle}>Tracking Unavailable</Text>
@@ -197,7 +197,7 @@ const SharedTripScreen: React.FC<SharedTripScreenProps> = ({ route, navigation }
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="light-content" backgroundColor={G.bg} />
+      <StatusBar barStyle="light-content" />
 
       {/* Header */}
       <View style={styles.header}>
@@ -613,7 +613,7 @@ const styles = StyleSheet.create({
 
   // Trip Ended Overlay
   endedOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(10,10,10,0.92)',
     justifyContent: 'center',
     alignItems: 'center',

@@ -106,7 +106,7 @@ export const verifyMsg91AccessToken = createAsyncThunk(
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       if (attempt > 0) {
-        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+        await new Promise<void>(resolve => setTimeout(resolve, RETRY_DELAY));
       }
 
       try {
