@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  ActivityIndicator,
+  AppState,
+  AppStateStatus,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -10,20 +13,24 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { Text } from 'react-native-paper';
 import socketService from '../../services/socketService';
+import {
+  getBookingChatMessages,
+  getBookingDetails,
+  markBookingChatMessagesRead,
+  sendBookingChatMessage,
+} from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../redux/store';
-import { addChatMessage } from '../../redux/slices/bookingSlice';
+import {
+  addChatMessage,
+  ChatMessageItem,
+  mergeChatMessages,
+  updateChatMessageStatus,
+} from '../../redux/slices/bookingSlice';
 import { G } from '../../constants/glassStyles';
-
-type ChatMessage = {
-  id: string;
-  bookingId: string;
-  senderId: string | null;
-  message: string;
-  timestamp: string;
-};
 
 // ── Quick-reply chips (Uber / Rapido / Ola style) ─────────────────────────────
 const QUICK_REPLIES: Record<string, { icon: string; text: string }[]> = {
@@ -68,21 +75,39 @@ const toIso = (v: unknown) => {
 
 const ChatScreen = ({ navigation, route }: any) => {
   const bookingId = String(route?.params?.bookingId ?? '');
-  const userType: 'customer' | 'driver' = route?.params?.userType || 'customer';
-  const otherName: string =
-    route?.params?.otherName || (userType === 'customer' ? 'Driver' : 'Customer');
+  const initialUserType: 'customer' | 'driver' = route?.params?.userType || 'customer';
+  const initialOtherName: string =
+    route?.params?.otherName || (initialUserType === 'customer' ? 'Driver' : 'Customer');
 
   const userId = useAppSelector((s) => s.auth.user?.id ?? null);
+  const currentBooking = useAppSelector((s) => s.booking.currentBooking);
   const dispatch = useAppDispatch();
 
-  const EMPTY: ChatMessage[] = useMemo(() => [], []);
+  const [userType, setUserType] = useState<'customer' | 'driver'>(initialUserType);
+  const [otherName, setOtherName] = useState<string>(initialOtherName);
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
+  const [otherIsTyping, setOtherIsTyping] = useState<boolean>(false);
+
+  const EMPTY: ChatMessageItem[] = useMemo(() => [], []);
   const stored = useAppSelector((s) => s.booking.chatMessages[bookingId]);
-  const messages = (stored ?? EMPTY) as ChatMessage[];
+  const messages = (stored ?? EMPTY) as ChatMessageItem[];
 
   const [text, setText] = useState<string>('');
-  // Track used chip indexes — hide after tapping to prevent re-sending same message
   const [usedChips, setUsedChips] = useState<Set<number>>(new Set());
-  const listRef = useRef<FlatList<ChatMessage> | null>(null);
+  const listRef = useRef<FlatList<ChatMessageItem> | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const otherTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingEmitRef = useRef<number>(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      if (otherTypingTimeoutRef.current) clearTimeout(otherTypingTimeoutRef.current);
+    };
+  }, []);
 
   const quickReplies = QUICK_REPLIES[userType] ?? QUICK_REPLIES.customer;
 
@@ -90,7 +115,88 @@ const ChatScreen = ({ navigation, route }: any) => {
     return Boolean(bookingId) && text.trim().length > 0;
   }, [bookingId, text]);
 
-  // ── Socket: connect, join room, listen ──────────────────────────────────────
+  // ── Hydrate missing participant name (e.g. cold-start push notification) ─────
+  useEffect(() => {
+    if (!bookingId) return;
+    if (route?.params?.otherName && route?.params?.userType) return;
+
+    const source = currentBooking?.id === bookingId ? (currentBooking as any) : null;
+    const applyBooking = (b: any) => {
+      if (!b || !userId || !isMountedRef.current) return;
+      const isDriver = String(b.driverId ?? b.driver?.id ?? '') === String(userId);
+      setUserType(isDriver ? 'driver' : 'customer');
+      const other = isDriver ? b.customer ?? b.user : b.driver;
+      const resolved = [other?.firstName, other?.lastName].filter(Boolean).join(' ').trim();
+      if (resolved) setOtherName(resolved);
+    };
+
+    if (source) {
+      applyBooking(source);
+    } else {
+      getBookingDetails(bookingId)
+        .then(applyBooking)
+        .catch(() => {});
+    }
+  }, [bookingId, currentBooking, route?.params?.otherName, route?.params?.userType, userId]);
+
+  // ── Sync persisted history from DB + mark incoming messages read ─────────────
+  const syncFromServer = useCallback(async () => {
+    if (!bookingId) return;
+    try {
+      const res = await getBookingChatMessages(bookingId);
+      if (!isMountedRef.current) return;
+      if (Array.isArray(res?.messages)) {
+        dispatch(
+          mergeChatMessages({
+            bookingId,
+            messages: res.messages.map((m) => ({
+              id: m.id,
+              bookingId: m.bookingId,
+              senderId: m.senderId,
+              clientMessageId: m.clientMessageId,
+              message: m.message,
+              timestamp: toIso(m.timestamp),
+              readAt: m.readAt,
+              status: m.readAt ? 'read' : 'sent',
+            })),
+          })
+        );
+      }
+      if ((res?.unreadCount ?? 0) > 0) {
+        socketService.emitChatRead(bookingId);
+        void markBookingChatMessagesRead(bookingId).catch(() => {});
+      }
+    } catch {
+      // Non-fatal: cached Redux messages remain visible
+    } finally {
+      if (isMountedRef.current) setIsLoadingHistory(false);
+    }
+  }, [bookingId, dispatch]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void syncFromServer();
+    }, [syncFromServer])
+  );
+
+  // Re-sync whenever the app returns from background (Android / iOS)
+  useEffect(() => {
+    const onAppState = (state: AppStateStatus) => {
+      if (state === 'active') {
+        void (async () => {
+          try {
+            await socketService.connect();
+            socketService.joinBooking(bookingId);
+          } catch {}
+          await syncFromServer();
+        })();
+      }
+    };
+    const sub = AppState.addEventListener('change', onAppState);
+    return () => sub.remove();
+  }, [bookingId, syncFromServer]);
+
+  // ── Socket: connect, join room, listen for messages + typing + reconnect ─────
   useEffect(() => {
     if (!bookingId) return;
     let active = true;
@@ -100,27 +206,54 @@ const ChatScreen = ({ navigation, route }: any) => {
       const incomingBookingId = String(payload?.bookingId ?? '');
       if (incomingBookingId !== bookingId) return;
 
-      const incomingSenderId =
-        typeof payload?.senderId === 'string' ? payload.senderId : null;
-      const incomingClientId =
-        typeof payload?.clientMessageId === 'string' ? payload.clientMessageId : null;
+      const incomingSenderId = typeof payload?.senderId === 'string' ? payload.senderId : null;
+      const incomingClientId = typeof payload?.clientMessageId === 'string' ? payload.clientMessageId : null;
       const msgText = String(payload?.message ?? '');
       if (!msgText) return;
 
       const ts = toIso(payload?.timestamp);
-      const stableId = incomingClientId
-        ? incomingClientId
-        : `${incomingSenderId ?? 'unknown'}-${ts}-${msgText.slice(0, 12)}`;
+      const serverId = typeof payload?.id === 'string' && payload.id ? payload.id : null;
+      const stableId = serverId || incomingClientId || `${incomingSenderId ?? 'unknown'}-${ts}-${msgText.slice(0, 12)}`;
 
       dispatch(
         addChatMessage({
           bookingId,
           id: stableId,
+          clientMessageId: incomingClientId,
           senderId: incomingSenderId,
           message: msgText,
           timestamp: ts,
+          readAt: typeof payload?.readAt === 'string' ? payload.readAt : null,
+          status: payload?.readAt ? 'read' : 'sent',
         })
       );
+
+      // Immediately acknowledge read if the other party messaged while we're on ChatScreen
+      if (incomingSenderId && userId && incomingSenderId !== userId) {
+        setOtherIsTyping(false);
+        socketService.emitChatRead(bookingId);
+        void markBookingChatMessagesRead(bookingId).catch(() => {});
+      }
+    };
+
+    const onTyping = (payload: any) => {
+      if (!active) return;
+      if (String(payload?.bookingId ?? '') !== bookingId) return;
+      if (userId && String(payload?.userId ?? '') === String(userId)) return;
+      const isTyping = Boolean(payload?.isTyping);
+      setOtherIsTyping(isTyping);
+      if (otherTypingTimeoutRef.current) clearTimeout(otherTypingTimeoutRef.current);
+      if (isTyping) {
+        otherTypingTimeoutRef.current = setTimeout(() => {
+          if (isMountedRef.current) setOtherIsTyping(false);
+        }, 4000);
+      }
+    };
+
+    const onReconnect = () => {
+      if (!active) return;
+      socketService.joinBooking(bookingId);
+      void syncFromServer();
     };
 
     const start = async () => {
@@ -129,60 +262,140 @@ const ChatScreen = ({ navigation, route }: any) => {
         if (!active) return;
         socketService.joinBooking(bookingId);
         socketService.on('chat:message', onMessage);
+        socketService.on('chat:typing', onTyping);
+        socketService.on('connect', onReconnect);
       } catch {}
     };
 
-    start();
+    void start();
 
     return () => {
       active = false;
       try {
+        socketService.emitChatTyping(bookingId, false);
         socketService.off('chat:message', onMessage);
+        socketService.off('chat:typing', onTyping);
+        socketService.off('connect', onReconnect);
         // NOTE: Do NOT call leaveBooking here — TrackingScreen still needs the room
       } catch {}
     };
-  }, [bookingId, dispatch]);
+  }, [bookingId, dispatch, syncFromServer, userId]);
 
-  // ── Send ─────────────────────────────────────────────────────────────────────
+  // ── Typing indicator emitter (throttled) ─────────────────────────────────────
+  const handleChangeText = useCallback(
+    (val: string) => {
+      setText(val);
+      if (!bookingId) return;
+      const now = Date.now();
+      if (val.trim().length > 0 && now - lastTypingEmitRef.current > 2000) {
+        lastTypingEmitRef.current = now;
+        socketService.emitChatTyping(bookingId, true);
+      }
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        socketService.emitChatTyping(bookingId, false);
+      }, 2500);
+    },
+    [bookingId]
+  );
+
+  // ── Deliver message via Socket Ack → automatic REST fallback ─────────────────
+  const deliverMessage = useCallback(
+    async (msg: string, clientMessageId: string) => {
+      try {
+        await socketService.connect();
+        const ack = await socketService.sendMessageWithAck(bookingId, msg, clientMessageId, 4000);
+        if (ack?.ok && ack.message) {
+          dispatch(
+            addChatMessage({
+              bookingId,
+              id: ack.message.id,
+              clientMessageId: ack.message.clientMessageId ?? clientMessageId,
+              senderId: ack.message.senderId,
+              message: ack.message.message,
+              timestamp: toIso(ack.message.timestamp),
+              readAt: ack.message.readAt ?? null,
+              status: ack.message.readAt ? 'read' : 'sent',
+            })
+          );
+          return;
+        }
+      } catch {
+        // Fall through to REST fallback
+      }
+
+      try {
+        const saved = await sendBookingChatMessage(bookingId, msg, clientMessageId);
+        dispatch(
+          addChatMessage({
+            bookingId,
+            id: saved.id,
+            clientMessageId: saved.clientMessageId ?? clientMessageId,
+            senderId: saved.senderId,
+            message: saved.message,
+            timestamp: toIso(saved.timestamp),
+            readAt: saved.readAt ?? null,
+            status: saved.readAt ? 'read' : 'sent',
+          })
+        );
+      } catch {
+        dispatch(updateChatMessageStatus({ bookingId, id: clientMessageId, status: 'failed' }));
+      }
+    },
+    [bookingId, dispatch]
+  );
+
   const send = useCallback(
     async (overrideText?: string) => {
       const msg = (overrideText ?? text).trim();
       if (!bookingId || !msg) return;
 
-      const clientMessageId = `${String(userId ?? 'unknown')}-${Date.now()}-${Math.random()
+      const clientMessageId = `${String(userId ?? 'u')}-${Date.now()}-${Math.random()
         .toString(16)
-        .slice(2)}`;
+        .slice(2, 10)}`;
 
       dispatch(
         addChatMessage({
           bookingId,
           id: clientMessageId,
+          clientMessageId,
           senderId: userId,
           message: msg,
           timestamp: new Date().toISOString(),
+          readAt: null,
+          status: 'sending',
         })
       );
-      if (!overrideText) setText('');
+      if (!overrideText) {
+        setText('');
+        socketService.emitChatTyping(bookingId, false);
+      }
 
-      try {
-        await socketService.connect();
-        socketService.sendMessage(bookingId, msg, clientMessageId);
-      } catch {}
+      await deliverMessage(msg, clientMessageId);
     },
-    [bookingId, text, userId, dispatch]
+    [bookingId, deliverMessage, dispatch, text, userId]
+  );
+
+  const retryMessage = useCallback(
+    (item: ChatMessageItem) => {
+      const cId = item.clientMessageId || item.id;
+      dispatch(updateChatMessageStatus({ bookingId, id: cId, status: 'sending' }));
+      void deliverMessage(item.message, cId);
+    },
+    [bookingId, deliverMessage, dispatch]
   );
 
   const sendQuickReply = useCallback(
     (chipText: string, index: number) => {
-      send(chipText);
+      void send(chipText);
       setUsedChips((prev) => new Set(prev).add(index));
     },
     [send]
   );
 
-  // ── Render message ────────────────────────────────────────────────────────────
+  // ── Render message bubble with delivery/read ticks ───────────────────────────
   const renderItem = useCallback(
-    ({ item }: { item: ChatMessage }) => {
+    ({ item }: { item: ChatMessageItem }) => {
       const mine = Boolean(userId && item.senderId && item.senderId === userId);
       const timeStr = (() => {
         try {
@@ -195,34 +408,51 @@ const ChatScreen = ({ navigation, route }: any) => {
           return '';
         }
       })();
+      const isFailed = mine && item.status === 'failed';
+      const statusIcon = (() => {
+        if (!mine) return null;
+        if (item.status === 'failed') return <Icon name="alert-circle" size={13} color="#dc2626" />;
+        if (item.status === 'sending') return <Icon name="clock-outline" size={12} color="rgba(0,0,0,0.45)" />;
+        if (item.status === 'read' || item.readAt) return <Icon name="check-all" size={14} color="#065f46" />;
+        return <Icon name="check" size={13} color="rgba(0,0,0,0.55)" />;
+      })();
+
       return (
         <View style={[styles.bubbleRow, { justifyContent: mine ? 'flex-end' : 'flex-start' }]}>
           {!mine && (
             <View style={styles.avatarDot}>
-              <Icon
-                name={userType === 'customer' ? 'car' : 'account'}
-                size={12}
-                color="#C9A84C"
-              />
+              <Icon name={userType === 'customer' ? 'car' : 'account'} size={12} color="#C9A84C" />
             </View>
           )}
-          <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}>
+          <TouchableOpacity
+            activeOpacity={isFailed ? 0.7 : 1}
+            disabled={!isFailed}
+            onPress={() => retryMessage(item)}
+            style={[
+              styles.bubble,
+              mine ? styles.bubbleMine : styles.bubbleOther,
+              isFailed ? styles.bubbleFailed : null,
+            ]}
+          >
             <Text style={[styles.bubbleText, mine ? styles.bubbleTextMine : styles.bubbleTextOther]}>
               {item.message}
             </Text>
-            <Text
-              style={[
-                styles.timeText,
-                { color: mine ? 'rgba(0,0,0,0.45)' : '#6b7280', textAlign: 'right' },
-              ]}
-            >
-              {timeStr}
-            </Text>
-          </View>
+            <View style={styles.metaRow}>
+              <Text
+                style={[
+                  styles.timeText,
+                  { color: mine ? 'rgba(0,0,0,0.48)' : '#6b7280' },
+                ]}
+              >
+                {isFailed ? 'Tap to retry' : timeStr}
+              </Text>
+              {statusIcon}
+            </View>
+          </TouchableOpacity>
         </View>
       );
     },
-    [userId, userType]
+    [retryMessage, userId, userType]
   );
 
   return (
@@ -246,7 +476,7 @@ const ChatScreen = ({ navigation, route }: any) => {
             </Text>
             <View style={styles.activeDot}>
               <View style={styles.greenDot} />
-              <Text style={styles.headerSub}>Active trip</Text>
+              <Text style={styles.headerSub}>{otherIsTyping ? 'Typing…' : 'Active trip'}</Text>
             </View>
           </View>
         </View>
@@ -256,46 +486,53 @@ const ChatScreen = ({ navigation, route }: any) => {
       {/* ── Safety banner ── */}
       <View style={styles.safetyBanner}>
         <Icon name="shield-check" size={12} color="#C9A84C" />
-        <Text style={styles.safetyText}>Messages are only visible during this trip</Text>
+        <Text style={styles.safetyText}>Messages are saved for this trip</Text>
       </View>
 
       <KeyboardAvoidingView
         style={styles.body}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 76 : 0}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
         {/* ── Messages ── */}
         <View style={styles.listWrap}>
-          <FlatList
-            removeClippedSubviews
-            maxToRenderPerBatch={8}
-            windowSize={5}
-            initialNumToRender={8}
-            ref={(r) => {
-              listRef.current = r;
-            }}
-            data={messages}
-            keyExtractor={(item) => item.id}
-            renderItem={renderItem}
-            contentContainerStyle={messages.length ? styles.messages : styles.messagesEmpty}
-            ListEmptyComponent={
-              <View style={styles.emptyWrap}>
-                <Icon name="chat-outline" size={48} color="#333" />
-                <Text style={styles.emptyText}>No messages yet</Text>
-                <Text style={styles.emptySub}>Tap a quick reply or type a message</Text>
-              </View>
-            }
-            onContentSizeChange={() => {
-              try {
-                listRef.current?.scrollToEnd({ animated: true });
-              } catch {}
-            }}
-          />
+          {isLoadingHistory && messages.length === 0 ? (
+            <View style={styles.emptyWrap}>
+              <ActivityIndicator size="small" color="#C9A84C" />
+              <Text style={styles.emptySub}>Loading messages…</Text>
+            </View>
+          ) : (
+            <FlatList
+              removeClippedSubviews={Platform.OS === 'android'}
+              maxToRenderPerBatch={12}
+              windowSize={7}
+              initialNumToRender={15}
+              ref={(r) => {
+                listRef.current = r;
+              }}
+              data={messages}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              contentContainerStyle={messages.length ? styles.messages : styles.messagesEmpty}
+              keyboardShouldPersistTaps="handled"
+              ListEmptyComponent={
+                <View style={styles.emptyWrap}>
+                  <Icon name="chat-outline" size={48} color="#333" />
+                  <Text style={styles.emptyText}>No messages yet</Text>
+                  <Text style={styles.emptySub}>Tap a quick reply or type a message</Text>
+                </View>
+              }
+              onContentSizeChange={() => {
+                try {
+                  listRef.current?.scrollToEnd({ animated: true });
+                } catch {}
+              }}
+            />
+          )}
         </View>
 
         {/* ── Bottom panel ── */}
         <View style={styles.bottomPanel}>
-          {/* Quick-reply chips */}
           <View style={styles.quickReplySection}>
             <Text style={styles.quickReplyLabel}>Quick replies</Text>
             <ScrollView
@@ -321,18 +558,18 @@ const ChatScreen = ({ navigation, route }: any) => {
             </ScrollView>
           </View>
 
-          {/* Input row */}
           <View style={styles.inputRow}>
             <TextInput
               value={text}
-              onChangeText={setText}
+              onChangeText={handleChangeText}
               placeholder={`Message ${otherName}\u2026`}
-              placeholderTextColor="#444"
+              placeholderTextColor="#666"
               style={styles.input}
               multiline
+              maxLength={2000}
             />
             <TouchableOpacity
-              onPress={() => send()}
+              onPress={() => void send()}
               disabled={!canSend}
               style={[styles.sendBtn, { opacity: canSend ? 1 : 0.4 }]}
             >
@@ -347,8 +584,6 @@ const ChatScreen = ({ navigation, route }: any) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: G.bgAlt },
-
-  // Header
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -389,7 +624,6 @@ const styles = StyleSheet.create({
   greenDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#10b981' },
   headerSub: { fontSize: 10, color: '#10b981', fontWeight: '600' },
 
-  // Safety banner
   safetyBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -406,7 +640,7 @@ const styles = StyleSheet.create({
   listWrap: { flex: 1, paddingHorizontal: 12, paddingTop: 10 },
   messages: { paddingBottom: 10, gap: 10 },
   messagesEmpty: { flexGrow: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyWrap: { alignItems: 'center', gap: 8 },
+  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   emptyText: { fontSize: 15, fontWeight: '700', color: G.textSecondary, marginTop: 8 },
   emptySub: {
     fontSize: 12,
@@ -415,7 +649,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
   },
 
-  // Bubbles
   bubbleRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -434,7 +667,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   bubble: {
-    maxWidth: '75%',
+    maxWidth: '78%',
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -446,12 +679,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
+  bubbleFailed: {
+    borderWidth: 1.5,
+    borderColor: '#dc2626',
+  },
   bubbleText: { fontSize: 14, lineHeight: 20 },
   bubbleTextMine: { color: '#0A0A0A', fontWeight: '600' },
-  bubbleTextOther: { color: '#CCCCCC', fontWeight: '500' },
-  timeText: { marginTop: 4, fontSize: 10 },
+  bubbleTextOther: { color: '#E5E7EB', fontWeight: '500' },
+  metaRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+  },
+  timeText: { fontSize: 10 },
 
-  // Bottom panel
   bottomPanel: {
     backgroundColor: G.bg,
     borderTopWidth: 1,
@@ -487,7 +730,6 @@ const styles = StyleSheet.create({
   chipEmoji: { fontSize: 13 },
   chipText: { fontSize: 12, fontWeight: '600', color: '#D4AF62' },
 
-  // Input row
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',

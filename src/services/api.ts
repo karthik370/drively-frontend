@@ -1941,3 +1941,58 @@ export const submitBadgeQuiz = async (badgeId: string, answers: number[]): Promi
     return handleAxiosError(error);
   }
 };
+
+// ── Booking Chat API (DB-persisted, idempotent) ───────────────────────────────
+export type BookingChatMessage = {
+  id: string;
+  bookingId: string;
+  senderId: string;
+  clientMessageId: string | null;
+  message: string;
+  timestamp: string;
+  readAt: string | null;
+};
+
+export const getBookingChatMessages = async (
+  bookingId: string,
+  after?: string
+): Promise<{ bookingId: string; messages: BookingChatMessage[]; unreadCount: number }> => {
+  try {
+    const res = await api.get<ApiResponse<{ bookingId: string; messages: BookingChatMessage[]; unreadCount: number }>>(
+      `/bookings/${bookingId}/messages`,
+      after ? { params: { after } } : undefined
+    );
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+export const sendBookingChatMessage = async (
+  bookingId: string,
+  message: string,
+  clientMessageId?: string
+): Promise<BookingChatMessage> => {
+  try {
+    const res = await api.post<ApiResponse<BookingChatMessage>>(`/bookings/${bookingId}/messages`, {
+      message,
+      clientMessageId,
+    });
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+export const markBookingChatMessagesRead = async (
+  bookingId: string
+): Promise<{ bookingId: string; readAt: string; count: number }> => {
+  try {
+    const res = await api.post<ApiResponse<{ bookingId: string; readAt: string; count: number }>>(
+      `/bookings/${bookingId}/messages/read`
+    );
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};

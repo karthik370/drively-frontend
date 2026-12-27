@@ -20,6 +20,7 @@ import {
   addBookingRequest,
   addChatMessage,
   clearCurrentBooking,
+  markBookingChatRead,
   removeBookingRequest,
   setCurrentBooking,
   updateBookingFare,
@@ -33,6 +34,7 @@ import { BookingStatus, PaymentMethod, VehicleType } from '../types';
 
 class SocketService {
   private socket: Socket | null = null;
+  private connectPromise: Promise<void> | null = null;
   private isReauthInProgress = false;
   private globalHandlersRegistered = false;
   private lastLocationUpdateTs = 0;
@@ -272,22 +274,29 @@ class SocketService {
         : typeof payload?.timestamp === 'string'
           ? payload.timestamp
           : new Date().toISOString();
-      const stableId = clientMessageId
-        ? clientMessageId
-        : `${senderId || 'unknown'}-${ts}-${msgText.slice(0, 12)}`;
+      const serverId = typeof payload?.id === 'string' && payload.id ? payload.id : null;
+      const stableId = serverId
+        || clientMessageId
+        || `${senderId || 'unknown'}-${ts}-${msgText.slice(0, 12)}`;
 
-      // Persist to Redux
       store.dispatch(addChatMessage({
         bookingId,
         id: stableId,
+        clientMessageId,
         senderId,
         message: msgText,
         timestamp: ts,
+        readAt: typeof payload?.readAt === 'string' ? payload.readAt : null,
+        status: payload?.readAt ? 'read' : 'sent',
       }));
+    });
 
-      // NOTE: No local notification here — the backend already sends an Expo push
-      // notification for chat messages (see bookingHandlers.ts chat:message handler).
-      // Scheduling a local one too would cause a double notification.
+    this.socket.on('chat:read', (payload: any) => {
+      const bookingId = String(payload?.bookingId ?? '');
+      const readerId = String(payload?.readerId ?? '');
+      const readAt = typeof payload?.readAt === 'string' ? payload.readAt : new Date().toISOString();
+      if (!bookingId || !readerId) return;
+      store.dispatch(markBookingChatRead({ bookingId, readerId, readAt }));
     });
 
     // Dedup: customer receives booking:accepted from both user: room and booking: room
@@ -676,94 +685,129 @@ class SocketService {
     this.socket.on('driver:location-update', handleLocation);
   }
 
-  async connect() {
+  async connect(): Promise<void> {
     if (this.socket?.connected) {
       return;
     }
-
-    const token = await SecureStore.getItemAsync('accessToken');
-    
-    this.socket = io(SOCKET_URL, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-    });
-
-    if (!this.globalHandlersRegistered) {
-      this.registerGlobalHandlers();
-      this.globalHandlersRegistered = true;
+    if (this.connectPromise) {
+      return this.connectPromise;
     }
 
-    this.socket.on('connect', () => {
-      // Auto-restore driver online status after reconnect.
-      // When the app comes back from background or the socket reconnects, we
-      // re-announce the driver as online so the backend re-adds them to the
-      // matching pool (online-drivers room). This runs for every connect event
-      // including the very first connection (harmless — DriverOnlineScreen also
-      // emits driver:online on the same frame, the backend is idempotent).
-      try {
-        const state = store.getState() as any;
-        const isDriverOnline = Boolean(state?.driver?.isOnline);
-        const userType = String(state?.auth?.user?.userType || '');
-        const isDriver = userType === 'DRIVER' || userType === 'BOTH';
-        if (isDriver && isDriverOnline) {
-          const loc = state?.location?.currentLocation;
-          if (loc?.latitude && loc?.longitude) {
-            this.socket?.emit('driver:online', {
-              latitude: loc.latitude,
-              longitude: loc.longitude,
-            });
-          }
+    this.connectPromise = (async () => {
+      const token = await SecureStore.getItemAsync('accessToken');
+      if (!token) {
+        return;
+      }
+
+      if (this.socket) {
+        if (!this.socket.connected) {
+          this.socket.auth = { token };
+          this.socket.connect();
         }
-      } catch {
-        // Silently ignore — the backend auto-rejoin on connection covers this case
-      }
-    });
-
-    this.socket.on('disconnect', () => {
-    });
-
-    this.socket.on('error', (error: any) => {
-    });
-
-    this.socket.on('connect_error', async (err: any) => {
-      const message = String(err?.message || '');
-
-      if (this.isReauthInProgress) {
         return;
       }
 
-      const looksAuthRelated =
-        message.toLowerCase().includes('auth') ||
-        message.toLowerCase().includes('jwt') ||
-        message.toLowerCase().includes('token') ||
-        message.toLowerCase().includes('expired');
+      this.socket = io(SOCKET_URL, {
+        auth: { token },
+        transports: ['websocket', 'polling'],
+        reconnection: true,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 10000,
+        timeout: 20000,
+      });
 
-      if (!looksAuthRelated) {
-        return;
+      // Always register global handlers once per socket instance
+      if (!this.globalHandlersRegistered) {
+        this.registerGlobalHandlers();
+        this.globalHandlersRegistered = true;
       }
 
-      this.isReauthInProgress = true;
-      try {
-        await this.refreshAccessToken();
-        this.disconnect();
-        await this.connect();
-      } catch (e) {
-        this.disconnect();
-      } finally {
-        this.isReauthInProgress = false;
-      }
-    });
+      this.socket.on('connect', () => {
+        try {
+          const state = store.getState() as any;
+
+          // 1. Auto-rejoin ALL tracked booking rooms + active Redux booking after reconnect
+          //    (critical on iOS/Android background resume — new socket ID has empty room set)
+          const activeId = state?.booking?.currentBooking?.id
+            ? String(state.booking.currentBooking.id)
+            : '';
+          if (activeId) {
+            this.joinedBookingRooms.add(activeId);
+          }
+          for (const bId of this.joinedBookingRooms) {
+            this.socket?.emit('booking:join', bId);
+          }
+
+          // 2. Auto-restore driver online status after reconnect
+          const isDriverOnline = Boolean(state?.driver?.isOnline);
+          const userType = String(state?.auth?.user?.userType || '');
+          const isDriver = userType === 'DRIVER' || userType === 'BOTH';
+          if (isDriver && isDriverOnline) {
+            const loc = state?.location?.currentLocation;
+            if (loc?.latitude && loc?.longitude) {
+              this.socket?.emit('driver:online', {
+                latitude: loc.latitude,
+                longitude: loc.longitude,
+              });
+            }
+          }
+        } catch {
+          // Non-fatal
+        }
+      });
+
+      this.socket.on('disconnect', () => {
+      });
+
+      this.socket.on('error', () => {
+      });
+
+      this.socket.on('connect_error', async (err: any) => {
+        const message = String(err?.message || '');
+
+        if (this.isReauthInProgress) {
+          return;
+        }
+
+        const looksAuthRelated =
+          message.toLowerCase().includes('auth') ||
+          message.toLowerCase().includes('jwt') ||
+          message.toLowerCase().includes('token') ||
+          message.toLowerCase().includes('expired');
+
+        if (!looksAuthRelated) {
+          return;
+        }
+
+        this.isReauthInProgress = true;
+        try {
+          await this.refreshAccessToken();
+          this.disconnect();
+          await this.connect();
+        } catch {
+          this.disconnect();
+        } finally {
+          this.isReauthInProgress = false;
+        }
+      });
+    })();
+
+    try {
+      await this.connectPromise;
+    } finally {
+      this.connectPromise = null;
+    }
   }
 
   disconnect() {
     if (this.socket) {
+      this.socket.removeAllListeners();
       this.socket.disconnect();
       this.socket = null;
     }
-    // Clear room tracking so fresh joins work after reconnect
+    // CRITICAL: reset flag so the next socket instance registers all global handlers again
+    this.globalHandlersRegistered = false;
     this.joinedBookingRooms.clear();
   }
 
@@ -795,9 +839,13 @@ class SocketService {
 
   joinBooking(bookingId: string) {
     if (!bookingId) return;
-    if (this.joinedBookingRooms.has(bookingId)) return; // already joined — skip
+    const alreadyTracked = this.joinedBookingRooms.has(bookingId);
     this.joinedBookingRooms.add(bookingId);
-    this.emit('booking:join', bookingId);
+    // If socket is connected, emit join even on re-entry if not yet tracked;
+    // the connect handler always re-emits all tracked rooms after any reconnect.
+    if (this.socket?.connected && !alreadyTracked) {
+      this.emit('booking:join', bookingId);
+    }
   }
 
   leaveBooking(bookingId: string) {
@@ -865,6 +913,49 @@ class SocketService {
 
   sendMessage(bookingId: string, message: string, clientMessageId?: string) {
     this.emit('chat:message', { bookingId, message, clientMessageId });
+  }
+
+  sendMessageWithAck(
+    bookingId: string,
+    message: string,
+    clientMessageId?: string,
+    timeoutMs: number = 4000
+  ): Promise<{ ok: boolean; message?: any; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket?.connected) {
+        resolve({ ok: false, error: 'Socket disconnected' });
+        return;
+      }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, error: 'Socket ack timeout' });
+        }
+      }, timeoutMs);
+      this.socket.emit(
+        'chat:message',
+        { bookingId, message, clientMessageId },
+        (resp: any) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (resp && typeof resp.ok === 'boolean') {
+            resolve(resp);
+          } else {
+            resolve({ ok: false, error: 'Invalid ack' });
+          }
+        }
+      );
+    });
+  }
+
+  emitChatRead(bookingId: string) {
+    this.emit('chat:read', { bookingId });
+  }
+
+  emitChatTyping(bookingId: string, isTyping: boolean) {
+    this.emit('chat:typing', { bookingId, isTyping });
   }
 }
 

@@ -20,6 +20,7 @@ interface Props {
     onChat?: () => void;
     onShare?: () => void;
     onDriverPress?: () => void;
+    unreadChatCount?: number;
 }
 
 const DriverArrivingCard = ({
@@ -39,6 +40,7 @@ const DriverArrivingCard = ({
     onDriverPress,
     roundTripElapsed,
     roundTripCountdown,
+    unreadChatCount = 0,
 }: Props) => {
     const [pulseAnim] = useState(new Animated.Value(1));
 
@@ -156,8 +158,8 @@ const DriverArrivingCard = ({
 
             {/* Action buttons */}
             <View style={styles.actions}>
-                {/* Call and Chat: only before trip starts */}
-                {status !== 'STARTED' && status !== 'IN_PROGRESS' && (onCall || phoneNumber) ? (
+                {/* Call and Chat remain available throughout the entire active trip (Uber/Rapido style) */}
+                {(onCall || phoneNumber) ? (
                 <TouchableOpacity style={styles.actionBtn} onPress={handleCall}>
                     <View style={[styles.actionIcon, { backgroundColor: G.glass2 }]}>
                         <Icon name="phone" size={18} color="#16a34a" />
@@ -166,10 +168,15 @@ const DriverArrivingCard = ({
                 </TouchableOpacity>
                 ) : null}
 
-                {status !== 'STARTED' && status !== 'IN_PROGRESS' && onChat ? (
+                {onChat ? (
                     <TouchableOpacity style={styles.actionBtn} onPress={onChat}>
                         <View style={[styles.actionIcon, { backgroundColor: G.glass2 }]}>
                             <Icon name="message-text" size={18} color="#C9A84C" />
+                            {unreadChatCount > 0 ? (
+                                <View style={styles.chatBadge}>
+                                    <Text style={styles.chatBadgeText}>{unreadChatCount > 9 ? '9+' : unreadChatCount}</Text>
+                                </View>
+                            ) : null}
                         </View>
                         <Text style={styles.actionLabel}>Chat</Text>
                     </TouchableOpacity>
@@ -327,6 +334,25 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '600',
         color: '#CCCCCC',
+    },
+    chatBadge: {
+        position: 'absolute',
+        top: -4,
+        right: -6,
+        minWidth: 18,
+        height: 18,
+        borderRadius: 9,
+        paddingHorizontal: 4,
+        backgroundColor: '#ef4444',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1.5,
+        borderColor: G.bg,
+    },
+    chatBadgeText: {
+        color: '#ffffff',
+        fontSize: 10,
+        fontWeight: '800',
     },
     roundTripTimerRow: {
         flexDirection: 'row',

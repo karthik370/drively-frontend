@@ -2,6 +2,17 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { Booking } from '../../types';
 import { logout, loadUser } from './authSlice';
 
+export type ChatMessageItem = {
+  id: string;
+  bookingId: string;
+  senderId: string | null;
+  clientMessageId?: string | null;
+  message: string;
+  timestamp: string;
+  readAt?: string | null;
+  status?: 'sending' | 'sent' | 'read' | 'failed';
+};
+
 interface BookingState {
   currentBooking: Booking | null;
   bookingHistory: Booking[];
@@ -22,7 +33,7 @@ interface BookingState {
   }>;
   isLoading: boolean;
   error: string | null;
-  chatMessages: Record<string, Array<{ id: string; bookingId: string; senderId: string | null; message: string; timestamp: string }>>;
+  chatMessages: Record<string, ChatMessageItem[]>;
 }
 
 const initialState: BookingState = {
@@ -157,17 +168,117 @@ const bookingSlice = createSlice({
     },
     addChatMessage: (
       state,
-      action: PayloadAction<{ bookingId: string; id: string; senderId: string | null; message: string; timestamp: string }>
+      action: PayloadAction<ChatMessageItem>
     ) => {
       const { bookingId, ...msg } = action.payload;
+      if (!bookingId || !msg.message) return;
       if (!state.chatMessages[bookingId]) {
         state.chatMessages[bookingId] = [];
       }
       const msgs = state.chatMessages[bookingId];
-      if (msgs.some((m) => m.id === msg.id)) return;
-      msgs.push({ bookingId, ...msg });
+      // Deduplicate by authoritative id OR optimistic clientMessageId
+      const existingIdx = msgs.findIndex(
+        (m) =>
+          m.id === msg.id ||
+          (Boolean(msg.clientMessageId) &&
+            (m.clientMessageId === msg.clientMessageId || m.id === msg.clientMessageId)) ||
+          (Boolean(m.clientMessageId) && m.clientMessageId === msg.id)
+      );
+      if (existingIdx >= 0) {
+        const prev = msgs[existingIdx];
+        const nextReadAt = msg.readAt ?? prev.readAt ?? null;
+        const nextStatus = nextReadAt
+          ? 'read'
+          : msg.status ?? (prev.status === 'read' ? 'read' : 'sent');
+        msgs[existingIdx] = {
+          ...prev,
+          ...msg,
+          bookingId,
+          clientMessageId: msg.clientMessageId ?? prev.clientMessageId ?? null,
+          readAt: nextReadAt,
+          status: nextStatus,
+        };
+      } else {
+        msgs.push({
+          bookingId,
+          ...msg,
+          clientMessageId: msg.clientMessageId ?? null,
+          readAt: msg.readAt ?? null,
+          status: msg.readAt ? 'read' : msg.status ?? 'sent',
+        });
+      }
+      msgs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
       if (msgs.length > 200) {
         state.chatMessages[bookingId] = msgs.slice(-200);
+      }
+    },
+    mergeChatMessages: (
+      state,
+      action: PayloadAction<{ bookingId: string; messages: ChatMessageItem[] }>
+    ) => {
+      const { bookingId, messages } = action.payload;
+      if (!bookingId || !Array.isArray(messages)) return;
+      if (!state.chatMessages[bookingId]) {
+        state.chatMessages[bookingId] = [];
+      }
+      const msgs = state.chatMessages[bookingId];
+      for (const incoming of messages) {
+        if (!incoming?.id || !incoming?.message) continue;
+        const existingIdx = msgs.findIndex(
+          (m) =>
+            m.id === incoming.id ||
+            (Boolean(incoming.clientMessageId) &&
+              (m.clientMessageId === incoming.clientMessageId || m.id === incoming.clientMessageId))
+        );
+        if (existingIdx >= 0) {
+          const prev = msgs[existingIdx];
+          const nextReadAt = incoming.readAt ?? prev.readAt ?? null;
+          msgs[existingIdx] = {
+            ...prev,
+            ...incoming,
+            bookingId,
+            clientMessageId: incoming.clientMessageId ?? prev.clientMessageId ?? null,
+            readAt: nextReadAt,
+            status: nextReadAt ? 'read' : 'sent',
+          };
+        } else {
+          msgs.push({
+            ...incoming,
+            bookingId,
+            clientMessageId: incoming.clientMessageId ?? null,
+            readAt: incoming.readAt ?? null,
+            status: incoming.readAt ? 'read' : 'sent',
+          });
+        }
+      }
+      msgs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+      if (msgs.length > 200) {
+        state.chatMessages[bookingId] = msgs.slice(-200);
+      }
+    },
+    markBookingChatRead: (
+      state,
+      action: PayloadAction<{ bookingId: string; readerId: string; readAt: string }>
+    ) => {
+      const { bookingId, readerId, readAt } = action.payload;
+      const msgs = state.chatMessages[bookingId];
+      if (!msgs) return;
+      for (const m of msgs) {
+        if (m.senderId && m.senderId !== readerId && !m.readAt) {
+          m.readAt = readAt;
+          m.status = 'read';
+        }
+      }
+    },
+    updateChatMessageStatus: (
+      state,
+      action: PayloadAction<{ bookingId: string; id: string; status: 'sending' | 'sent' | 'read' | 'failed' }>
+    ) => {
+      const msgs = state.chatMessages[action.payload.bookingId];
+      if (!msgs) return;
+      const target = msgs.find((m) => m.id === action.payload.id || m.clientMessageId === action.payload.id);
+      if (target && target.status !== 'read') {
+        target.status = action.payload.status;
       }
     },
     clearChatMessages: (state, action: PayloadAction<string>) => {
@@ -214,6 +325,9 @@ export const {
   setLoading,
   setError,
   addChatMessage,
+  mergeChatMessages,
+  markBookingChatRead,
+  updateChatMessageStatus,
   clearChatMessages,
 } = bookingSlice.actions;
 

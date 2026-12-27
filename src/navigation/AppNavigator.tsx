@@ -21,7 +21,7 @@ import {
   setPickupAddress,
   setPickupLocation,
 } from '../redux/slices/locationSlice';
-import { getActiveBooking, registerExpoPushToken } from '../services/api';
+import { getActiveBooking, getBookingDetails, registerExpoPushToken } from '../services/api';
 import { BookingStatus } from '../types';
 import socketService from '../services/socketService';
 
@@ -327,23 +327,114 @@ const AppNavigator = () => {
     };
   }, [booking?.id, booking?.status, isAuthenticated]);
 
-  // Handle tapping a push notification — navigate to the relevant screen
-  useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response?.notification?.request?.content?.data as any;
-      if (!data) return;
-      if (!navigationRef.isReady()) return;
+  // Pending notification tap waiting until auth + navigation are ready (cold start!)
+  const pendingNotifDataRef = useRef<any>(null);
+  const lastHandledNotifIdRef = useRef<string | null>(null);
 
-      if (data?.type === 'admin_new_booking') {
-        // Navigate admin to the Live Bookings screen
-        (navigationRef as any).navigate('Main', {
-          screen: 'MainTabs',
-          params: { screen: 'AdminBookings' },
-        });
+  const routeNotificationData = async (data: any) => {
+    if (!data || !navigationRef.isReady()) return;
+
+    if (data?.type === 'admin_new_booking') {
+      (navigationRef as any).navigate('Main', {
+        screen: 'MainTabs',
+        params: { screen: 'AdminBookings' },
+      });
+      return;
+    }
+
+    const kind = String(data?.kind || '');
+    const notifBookingId = data?.bookingId ? String(data.bookingId) : '';
+
+    if (kind === 'chat' && notifBookingId) {
+      let userType: 'customer' | 'driver' =
+        data?.recipientRole === 'driver' ? 'driver' : 'customer';
+      let otherName = typeof data?.senderName === 'string' && data.senderName.trim()
+        ? data.senderName.trim()
+        : userType === 'driver'
+          ? 'Customer'
+          : 'Driver';
+
+      try {
+        const raw = await getBookingDetails(notifBookingId);
+        if (raw && raw.id) {
+          dispatch(setCurrentBooking(raw as any));
+          const myId = String(user?.id ?? '');
+          const isDrv = String((raw as any)?.driverId ?? (raw as any)?.driver?.id ?? '') === myId;
+          userType = isDrv ? 'driver' : 'customer';
+          const other = isDrv ? (raw as any)?.customer : (raw as any)?.driver;
+          const resolved = [other?.firstName, other?.lastName].filter(Boolean).join(' ').trim();
+          if (resolved) otherName = resolved;
+        }
+      } catch {
+        // Proceed with payload metadata so user still lands directly in Chat
       }
-    });
+
+      (navigationRef as any).navigate('Main', {
+        screen: 'MainTabs',
+        params: {
+          screen: 'Chat',
+          params: { bookingId: notifBookingId, userType, otherName },
+        },
+      });
+      return;
+    }
+
+    if (
+      notifBookingId &&
+      ['booking_status', 'booking_accepted', 'payment_confirmed'].includes(kind)
+    ) {
+      try {
+        const raw = await getBookingDetails(notifBookingId);
+        if (raw && raw.id) {
+          dispatch(setCurrentBooking(raw as any));
+        }
+      } catch {}
+      (navigationRef as any).navigate('Main', {
+        screen: 'MainTabs',
+        params: { screen: 'Tracking', params: { bookingId: notifBookingId } },
+      });
+    }
+  };
+
+  // Handle tapping a push notification — both warm tap and cold-start launch
+  useEffect(() => {
+    const handleResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const notifId = response.notification?.request?.identifier ?? null;
+      if (notifId && lastHandledNotifIdRef.current === notifId) return;
+      const data = response.notification?.request?.content?.data as any;
+      if (!data) return;
+      if (notifId) lastHandledNotifIdRef.current = notifId;
+
+      if (!isAuthenticated || isBootLoading || !navigationRef.isReady()) {
+        pendingNotifDataRef.current = data;
+        return;
+      }
+      void routeNotificationData(data);
+    };
+
+    const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
+
+    void Notifications.getLastNotificationResponseAsync()
+      .then((last) => handleResponse(last))
+      .catch(() => {});
+
     return () => sub.remove();
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, isBootLoading, user?.id]);
+
+  // Flush any cold-start notification tap once auth + navigation container are ready
+  useEffect(() => {
+    if (!isAuthenticated || isBootLoading || !pendingNotifDataRef.current) return;
+    const timer = setTimeout(() => {
+      if (!navigationRef.isReady() || !pendingNotifDataRef.current) return;
+      const data = pendingNotifDataRef.current;
+      pendingNotifDataRef.current = null;
+      void routeNotificationData(data);
+    }, 300);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, isBootLoading]);
 
   if (isBootLoading) {
     return (

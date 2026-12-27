@@ -17,6 +17,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useAppDispatch, useAppSelector } from '../../redux/store';
@@ -39,6 +40,7 @@ import {
   updateBookingFare,
   updateBookingPayment,
   addChatMessage,
+  mergeChatMessages,
 } from '../../redux/slices/bookingSlice';
 import {
   calculateRoute,
@@ -59,6 +61,7 @@ import {
   checkFavoriteDriver,
   addFavoriteDriver,
   removeFavoriteDriver,
+  getBookingChatMessages,
 } from '../../services/api';
 import { formatMaskedPhone } from '../../utils/phoneMask';
 import socketService from '../../services/socketService';
@@ -1915,6 +1918,37 @@ const TrackingScreen = ({ navigation, route }: any) => {
     }
   }, [booking?.status]);
 
+  // ── Hydrate unread chat count & history whenever Tracking gains focus ──
+  const refreshChatUnread = useCallback(async () => {
+    const bId = booking?.id;
+    if (!bId) return;
+    try {
+      const res = await getBookingChatMessages(String(bId));
+      if (Array.isArray(res?.messages)) {
+        dispatch(mergeChatMessages({
+          bookingId: String(bId),
+          messages: res.messages.map((m) => ({
+            id: m.id,
+            bookingId: m.bookingId,
+            senderId: m.senderId,
+            clientMessageId: m.clientMessageId,
+            message: m.message,
+            timestamp: m.timestamp,
+            readAt: m.readAt,
+            status: m.readAt ? 'read' : 'sent',
+          })),
+        }));
+      }
+      setUnreadChatCount(Number(res?.unreadCount || 0));
+    } catch {}
+  }, [booking?.id, dispatch]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshChatUnread();
+    }, [refreshChatUnread])
+  );
+
   // ── Listen for incoming chat messages to show unread badge ──
   useEffect(() => {
     if (!booking?.id) return;
@@ -1923,31 +1957,32 @@ const TrackingScreen = ({ navigation, route }: any) => {
 
     const onChatMessage = (payload: any) => {
       if (!active) return;
+      if (String(payload?.bookingId ?? '') !== String(bId)) return;
       const senderId = String(payload?.senderId ?? '');
       const myId = String(authedUserId ?? '');
       const msgText = String(payload?.message ?? '');
       const incomingClientId = typeof payload?.clientMessageId === 'string' ? payload.clientMessageId : null;
+      const serverId = typeof payload?.id === 'string' && payload.id ? payload.id : null;
       const ts = payload?.timestamp instanceof Date
         ? payload.timestamp.toISOString()
         : typeof payload?.timestamp === 'string'
           ? payload.timestamp
           : new Date().toISOString();
 
-      // Persist message in Redux
       if (msgText) {
-        const stableId = incomingClientId
-          ? incomingClientId
-          : `${senderId || 'unknown'}-${ts}-${msgText.slice(0, 12)}`;
+        const stableId = serverId || incomingClientId || `${senderId || 'unknown'}-${ts}-${msgText.slice(0, 12)}`;
         dispatch(addChatMessage({
           bookingId: bId,
           id: stableId,
+          clientMessageId: incomingClientId,
           senderId: senderId || null,
           message: msgText,
           timestamp: ts,
+          readAt: typeof payload?.readAt === 'string' ? payload.readAt : null,
+          status: payload?.readAt ? 'read' : 'sent',
         }));
       }
 
-      // Count unread from other party
       if (senderId && myId && senderId !== myId) {
         setUnreadChatCount((prev) => prev + 1);
       }
@@ -2263,6 +2298,7 @@ const TrackingScreen = ({ navigation, route }: any) => {
                 (booking as any)?.driver?.contactNumber
               ))}
               shareUrl={shareUrl}
+              unreadChatCount={unreadChatCount}
               onCall={callOtherParty}
               onChat={() => {
                 if (booking?.id) {
@@ -2643,7 +2679,7 @@ const TrackingScreen = ({ navigation, route }: any) => {
                   </Text>
                 </View>
               </TouchableOpacity>
-              {booking?.status !== 'STARTED' && booking?.status !== 'IN_PROGRESS' && booking?.status !== 'COMPLETED' ? (
+              {booking?.status !== 'COMPLETED' ? (
                 <>
                   <TouchableOpacity style={styles.contactActionBtn} onPress={callOtherParty}>
                     <Icon name="phone" size={18} color="#10b981" />

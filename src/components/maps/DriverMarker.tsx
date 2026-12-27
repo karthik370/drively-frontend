@@ -16,6 +16,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Image, Platform } from 'react-native';
 import { Marker } from 'react-native-maps';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -254,6 +255,28 @@ const DriverMarker = React.memo(
       animFrameRef.current = requestAnimationFrame(tick);
     }, [latitude, longitude, heading, routeCoordinates]);
 
+    if (Platform.OS === 'ios') {
+      // Apple Maps (AIRMapMarker.m) uses [RCTBridge currentBridge] for `image={...}`,
+      // which is nil under Bridgeless/New Architecture (SDK 58 / RN 0.88), leaving
+      // the marker blank and ignoring `rotation`. Mounting a child <Image> uses
+      // Fabric's native image pipeline AND rotates smoothly via transform.
+      return (
+        <Marker
+          coordinate={displayCoord}
+          anchor={{ x: 0.5, y: 0.5 }}
+          centerOffset={{ x: 0, y: 0 }}
+          zIndex={10}
+          onPress={onPress}
+        >
+          <Image
+            source={CAR_IMAGE}
+            style={{ width: 42, height: 42, transform: [{ rotate: `${rotation}deg` }] }}
+            resizeMode="contain"
+          />
+        </Marker>
+      );
+    }
+
     return (
       <Marker
         coordinate={displayCoord}
@@ -342,6 +365,23 @@ export const NearbyDriverMarker = React.memo(
       };
       animFrameRef.current = requestAnimationFrame(tick);
     }, [latitude, longitude, heading]);
+
+    if (Platform.OS === 'ios') {
+      return (
+        <Marker
+          coordinate={displayCoord}
+          anchor={{ x: 0.5, y: 0.5 }}
+          centerOffset={{ x: 0, y: 0 }}
+          zIndex={zIndex}
+        >
+          <Image
+            source={CAR_NEARBY_IMAGE}
+            style={{ width: 32, height: 32, transform: [{ rotate: `${rotation}deg` }] }}
+            resizeMode="contain"
+          />
+        </Marker>
+      );
+    }
 
     return (
       <Marker
