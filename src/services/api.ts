@@ -462,6 +462,7 @@ export type NearbyDriver = {
   photo: string | null;
   rating: number;
   distance: number;
+  heading?: number | null;
   location: LatLng;
 };
 

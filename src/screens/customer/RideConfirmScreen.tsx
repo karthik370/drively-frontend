@@ -1272,7 +1272,7 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                 key={String((d as any)?.id)}
                 latitude={lat}
                 longitude={lng}
-                size={26}
+                heading={(d as any)?.heading}
                 zIndex={3}
               />
             );

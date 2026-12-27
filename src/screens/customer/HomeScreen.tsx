@@ -9,7 +9,7 @@ import { useAppDispatch, useAppSelector } from '../../redux/store';
 import { setDropAddress, setDropLocation, setPickupAddress, setPickupLocation, setUserLocation } from '../../redux/slices/locationSlice';
 import { BookingStatus } from '../../types';
 import { getNearbyDrivers, type NearbyDriver } from '../../services/api';
-import DriverMarker from '../../components/maps/DriverMarker';
+import { NearbyDriverMarker } from '../../components/maps/DriverMarker';
 import LocationMarker from '../../components/maps/LocationMarker';
 import { FadeIn, SlideUp, StaggerItem, PressableScale } from '../../components/premium/AnimatedComponents';
 import { showAlert } from '../../components/common/CustomAlert';
@@ -398,7 +398,14 @@ const HomeScreen = ({ navigation }: any) => {
                 const lat = Number((d as any)?.location?.latitude);
                 const lng = Number((d as any)?.location?.longitude);
                 if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-                return <DriverMarker key={String(d.id)} latitude={lat} longitude={lng} />;
+                return (
+                  <NearbyDriverMarker
+                    key={String(d.id)}
+                    latitude={lat}
+                    longitude={lng}
+                    heading={(d as any)?.heading}
+                  />
+                );
               })}
             </MapView>
 

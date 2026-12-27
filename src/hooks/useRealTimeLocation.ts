@@ -262,6 +262,36 @@ export const useRealTimeLocation = (
   }, [isActive, startTracking, stopTracking]);
 
   useEffect(() => {
+    if (!isActive) return;
+    if (!isOnline && !bookingId) return;
+
+    // Stationary heartbeat: when a driver is parked, Android GPS stops firing
+    // once distanceInterval isn't met — without this, Redis driver_location_meta
+    // expires in 180s and nearby-drivers deletes the online driver from the map.
+    const interval = setInterval(async () => {
+      const coord = lastCoordRef.current;
+      if (!coord || !Number.isFinite(coord.latitude) || !Number.isFinite(coord.longitude)) return;
+      if (Date.now() - lastSocketEmitTsRef.current < 25000) return;
+      try {
+        if (!socketService.isConnected()) {
+          await socketService.connect();
+        }
+        lastSocketEmitTsRef.current = Date.now();
+        lastSocketEmitCoordRef.current = { latitude: coord.latitude, longitude: coord.longitude };
+        socketService.updateDriverLocation({
+          bookingId,
+          latitude: coord.latitude,
+          longitude: coord.longitude,
+        });
+      } catch {
+        // Non-fatal; next interval retries
+      }
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [bookingId, isActive, isOnline]);
+
+  useEffect(() => {
     const handler = async (state: AppStateStatus) => {
       if (state !== 'active') return;
       if (!isActive) return;

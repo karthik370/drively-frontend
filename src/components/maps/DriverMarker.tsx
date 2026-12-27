@@ -15,8 +15,7 @@
  * Lerp bearing (wraparound safe) → RAF lerp coordinate → trim polyline
  */
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Image, Platform } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
 import { Marker } from 'react-native-maps';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -38,18 +37,17 @@ export type DriverMarkerProps = {
 // Constants
 // ─────────────────────────────────────────────────────────────────────
 
-const CAR_IMAGE = require('../../../assets/markers/car_top.png');
-export { CAR_IMAGE };
+// Density-scaled (@1x/@2x/@3x) versions of the app's own car_top.png icon.
+// React Native picks the exact scale automatically on every Android & iOS screen so
+// native Marker `image` renders crisp at 42dp (assigned) / 32dp (nearby) with zero
+// tracksViewChanges, zero View/Image capture bugs, and 60fps hardware rotation.
+const CAR_IMAGE = require('../../../assets/markers/car_active.png');
+const CAR_NEARBY_IMAGE = require('../../../assets/markers/car_nearby.png');
+export { CAR_IMAGE, CAR_NEARBY_IMAGE };
 
 const ANIM_MS = 1000;
+const NEARBY_ANIM_MS = 1200;
 const SNAP_RADIUS_M = 200;
-
-/**
- * Fixed marker size in dp — guarantees the same visual size on ALL devices
- * regardless of screen density (1x, 2x, 3x, tablet, emulator, Expo Go, dev client).
- * Using the `image` prop renders at native PNG pixel size which varies by DPI.
- */
-const MARKER_SIZE_DP = 40;
 
 // ─────────────────────────────────────────────────────────────────────
 // Geometry helpers
@@ -151,20 +149,7 @@ const DriverMarker = React.memo(
     onPress,
   }: DriverMarkerProps) => {
     const [displayCoord, setDisplayCoord] = useState<Coord>({ latitude, longitude });
-    const [rotation, setRotation] = useState(0);
-    // tracksViewChanges=true until the direct child <Image> finishes decoding (+350ms settle).
-    // IMPORTANT: Keep <Image> as the DIRECT child of <Marker> (no wrapping <View>), because
-    // react-native-maps' MapMarker.java only attaches hackToHandleDraweeLifecycle() to direct
-    // DraweeView children on Android. Wrapping it in <View> prevents icon recapture after load.
-    const [tracksViewChanges, setTracksViewChanges] = useState(true);
-    const trackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const scheduleStopTracking = useCallback((delayMs: number) => {
-      if (trackTimerRef.current) clearTimeout(trackTimerRef.current);
-      trackTimerRef.current = setTimeout(() => {
-        setTracksViewChanges(false);
-        trackTimerRef.current = null;
-      }, delayMs);
-    }, []);
+    const [rotation, setRotation] = useState(() => (typeof heading === 'number' && Number.isFinite(heading) ? heading : 0));
 
     // ── Persistent refs ──
     const prevCoordRef   = useRef<Coord>({ latitude, longitude });
@@ -190,18 +175,6 @@ const DriverMarker = React.memo(
       },
       [],
     );
-
-    // Safety fallback so tracksViewChanges never stays true indefinitely if onLoadEnd is skipped
-    useEffect(() => {
-      const t = setTimeout(() => setTracksViewChanges(false), 2500);
-      return () => {
-        clearTimeout(t);
-        if (trackTimerRef.current) {
-          clearTimeout(trackTimerRef.current);
-          trackTimerRef.current = null;
-        }
-      };
-    }, []);
 
     // ── Main GPS update ──
     useEffect(() => {
@@ -284,28 +257,15 @@ const DriverMarker = React.memo(
     return (
       <Marker
         coordinate={displayCoord}
-        // Android rotates the cached bitmap natively; iOS Apple Maps ignores `rotation`
-        // so we apply a CSS transform directly on the live UIImageView on iOS.
-        rotation={Platform.OS === 'android' ? rotation : 0}
+        image={CAR_IMAGE}
+        rotation={rotation}
         anchor={{ x: 0.5, y: 0.5 }}
         centerOffset={{ x: 0, y: 0 }}
         flat
-        tracksViewChanges={tracksViewChanges}
+        tracksViewChanges={false}
         zIndex={10}
         onPress={onPress}
-      >
-        {/* MUST stay a direct child of Marker (no View wrapper) for Android Drawee lifecycle */}
-        <Image
-          source={CAR_IMAGE}
-          style={[
-            { width: MARKER_SIZE_DP, height: MARKER_SIZE_DP },
-            Platform.OS === 'ios' ? { transform: [{ rotate: `${rotation}deg` }] } : null,
-          ]}
-          resizeMode="contain"
-          fadeDuration={0}
-          onLoadEnd={() => scheduleStopTracking(350)}
-        />
-      </Marker>
+      />
     );
   },
 );
@@ -314,52 +274,86 @@ export const NearbyDriverMarker = React.memo(
   ({
     latitude,
     longitude,
-    size = 26,
+    heading,
     zIndex = 3,
   }: {
     latitude: number;
     longitude: number;
-    size?: number;
+    heading?: number | null;
     zIndex?: number;
   }) => {
-    const [tracksViewChanges, setTracksViewChanges] = useState(true);
-    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const initialHeading = typeof heading === 'number' && Number.isFinite(heading) ? heading : 0;
+    const [displayCoord, setDisplayCoord] = useState<Coord>({ latitude, longitude });
+    const [rotation, setRotation] = useState(initialHeading);
+
+    const prevCoordRef = useRef<Coord>({ latitude, longitude });
+    const prevBearingRef = useRef(initialHeading);
+    const animFrameRef = useRef<number | null>(null);
+    const isFirstRef = useRef(true);
+
+    useEffect(
+      () => () => {
+        if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      },
+      [],
+    );
 
     useEffect(() => {
-      const fallback = setTimeout(() => setTracksViewChanges(false), 2500);
-      return () => {
-        clearTimeout(fallback);
-        if (timerRef.current) {
-          clearTimeout(timerRef.current);
-          timerRef.current = null;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+
+      const target: Coord = { latitude, longitude };
+      const movedM = distM(prevCoordRef.current, target);
+
+      let targetBearing = prevBearingRef.current;
+      if (typeof heading === 'number' && Number.isFinite(heading) && heading >= 0) {
+        targetBearing = heading;
+      } else if (movedM > 3) {
+        targetBearing = calcBearing(prevCoordRef.current, target);
+      }
+
+      if (!isFirstRef.current && movedM < 0.5 && Math.abs(targetBearing - prevBearingRef.current) < 1) {
+        return;
+      }
+      isFirstRef.current = false;
+
+      const from = { ...prevCoordRef.current };
+      const fromBearing = prevBearingRef.current;
+      prevCoordRef.current = target;
+      prevBearingRef.current = targetBearing;
+
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+
+      const startTime = Date.now();
+      const tick = () => {
+        const t = Math.min((Date.now() - startTime) / NEARBY_ANIM_MS, 1);
+        setDisplayCoord({
+          latitude: lerp(from.latitude, target.latitude, t),
+          longitude: lerp(from.longitude, target.longitude, t),
+        });
+        setRotation(lerpBearing(fromBearing, targetBearing, t));
+        if (t < 1) {
+          animFrameRef.current = requestAnimationFrame(tick);
+        } else {
+          animFrameRef.current = null;
         }
       };
-    }, []);
+      animFrameRef.current = requestAnimationFrame(tick);
+    }, [latitude, longitude, heading]);
 
     return (
       <Marker
-        coordinate={{ latitude, longitude }}
-        tracksViewChanges={tracksViewChanges}
+        coordinate={displayCoord}
+        image={CAR_NEARBY_IMAGE}
+        rotation={rotation}
         anchor={{ x: 0.5, y: 0.5 }}
         centerOffset={{ x: 0, y: 0 }}
         flat
+        tracksViewChanges={false}
         zIndex={zIndex}
-      >
-        {/* Direct child of Marker (no View wrapper) so Android captures after decode */}
-        <Image
-          source={CAR_IMAGE}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          fadeDuration={0}
-          onLoadEnd={() => {
-            if (timerRef.current) clearTimeout(timerRef.current);
-            timerRef.current = setTimeout(() => {
-              setTracksViewChanges(false);
-              timerRef.current = null;
-            }, 350);
-          }}
-        />
-      </Marker>
+      />
     );
   },
 );
