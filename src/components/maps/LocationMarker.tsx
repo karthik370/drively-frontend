@@ -37,10 +37,15 @@ export type LocationMarkerProps = {
 };
 
 // ── Design tokens ────────────────────────────────────────────────────────────
-const CIRCLE_SIZE = 25;   // diameter of the lollipop head (dp)
-const STICK_W = 3;    // width of the stick (dp)
-const STICK_H = 14;   // height of the stick (dp)
-const BORDER_W = 2.5;  // gold ring border width (dp)
+// Fixed bounding box — NO outer shadow/elevation padding so the bitmap bottom
+// edge matches the exact stick tip on BOTH Android (anchor) and iOS (centerOffset).
+const CIRCLE_SIZE = 24;   // diameter of the lollipop head (dp)
+const STICK_W = 3;        // width of the stick (dp)
+const STICK_H = 14;       // height of the stick (dp)
+const BASE_H = 3;         // ground dot height (dp)
+const BORDER_W = 2.5;     // gold ring border width (dp)
+const WRAPPER_W = 28;     // fixed width (dp)
+const WRAPPER_H = CIRCLE_SIZE + STICK_H + BASE_H; // 41dp exact height
 
 const PICKUP_COLOR = '#22C55E';
 const DROP_COLOR = '#FF4444';
@@ -57,7 +62,7 @@ const PickupHead = () => (
 // Drop: red circle with gold border + white check mark
 const DropHead = () => (
   <View style={[styles.circle, { backgroundColor: DROP_COLOR, borderColor: GOLD }]}>
-    <Icon name="check-bold" size={18} color={WHITE} />
+    <Icon name="check-bold" size={14} color={WHITE} />
   </View>
 );
 
@@ -67,9 +72,10 @@ const LocationMarker = React.memo(({ type, latitude, longitude, zIndex = 5 }: Lo
   const [tracksViewChanges, setTracksViewChanges] = useState(true);
 
   useEffect(() => {
-    const t = setTimeout(() => setTracksViewChanges(false), 600);
+    setTracksViewChanges(true);
+    const t = setTimeout(() => setTracksViewChanges(false), 800);
     return () => clearTimeout(t);
-  }, []);
+  }, [type]);
 
   const stickColor = type === 'pickup' ? PICKUP_COLOR : DROP_COLOR;
 
@@ -77,16 +83,17 @@ const LocationMarker = React.memo(({ type, latitude, longitude, zIndex = 5 }: Lo
     <Marker
       coordinate={{ latitude, longitude }}
       tracksViewChanges={tracksViewChanges}
-      // anchor at the very bottom of the stick so the tip sits on the map point
+      // Android / Google Maps: bottom-center of bitmap sits on exact lat/lng
       anchor={{ x: 0.5, y: 1 }}
+      // iOS / Apple Maps: anchor is ignored; centerOffset shifts center UP by half height
+      // so the exact bottom tip of the stick stays pinned on lat/lng at ALL zoom levels
+      centerOffset={{ x: 0, y: -(WRAPPER_H / 2) }}
       zIndex={zIndex}
       title={type === 'pickup' ? 'Pickup' : 'Drop'}
     >
-      <View style={styles.wrapper}>
+      <View style={styles.wrapper} collapsable={false}>
         {type === 'pickup' ? <PickupHead /> : <DropHead />}
-        {/* Stick */}
         <View style={[styles.stick, { backgroundColor: stickColor }]} />
-        {/* Tiny shadow dot at base */}
         <View style={styles.baseDot} />
       </View>
     </Marker>
@@ -99,8 +106,10 @@ export default LocationMarker;
 
 const styles = StyleSheet.create({
   wrapper: {
+    width: WRAPPER_W,
+    height: WRAPPER_H,
     alignItems: 'center',
-    // No background, no border — fully transparent wrapper
+    justifyContent: 'flex-end',
   },
   circle: {
     width: CIRCLE_SIZE,
@@ -109,12 +118,6 @@ const styles = StyleSheet.create({
     borderWidth: BORDER_W,
     alignItems: 'center',
     justifyContent: 'center',
-    // Subtle shadow for depth
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 5,
   },
   stick: {
     width: STICK_W,
@@ -123,9 +126,8 @@ const styles = StyleSheet.create({
   },
   baseDot: {
     width: 6,
-    height: 3,
-    borderRadius: 3,
-    backgroundColor: 'rgba(0,0,0,0.18)',
-    marginTop: 1,
+    height: BASE_H,
+    borderRadius: BASE_H / 2,
+    backgroundColor: 'rgba(0,0,0,0.28)',
   },
 });

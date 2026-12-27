@@ -34,7 +34,7 @@ import {
   setUserLocation,
 } from '../../redux/slices/locationSlice';
 import { showAlert } from '../../components/common/CustomAlert';
-import { CAR_IMAGE } from '../../components/maps/DriverMarker';
+import { NearbyDriverMarker } from '../../components/maps/DriverMarker';
 import LocationMarker from '../../components/maps/LocationMarker';
 
 type Props = {
@@ -170,6 +170,7 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [pendingScheduleTime, setPendingScheduleTime] = useState<Date | null>(null);
   const [androidPickerMode, setAndroidPickerMode] = useState<'date' | 'time' | null>(null);
+  const [showFareModal, setShowFareModal] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -1214,15 +1215,25 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
   }
 
   return (
-    <SafeAreaView edges={['top','bottom']} style={styles.container}>
+    <SafeAreaView edges={['top', 'bottom']} style={styles.container}>
+      {/* Compact Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Icon name="arrow-left" size={22} color="#C9A84C" />
+          <Icon name="arrow-left" size={20} color="#C9A84C" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Confirm Ride</Text>
-        <View style={{ width: 40 }} />
+        <View style={styles.headerCenter}>
+          <Text style={styles.headerTitle}>Confirm Ride</Text>
+          {discountPreview?.isPremium ? (
+            <View style={styles.headerPremiumPill}>
+              <Icon name="crown" size={11} color="#C9A84C" />
+              <Text style={styles.headerPremiumText}>Premium</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.headerSpacer} />
       </View>
 
+      {/* Compact Map Preview */}
       <View style={styles.mapWrap}>
         <MapView
           ref={mapRef}
@@ -1230,14 +1241,13 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
           initialRegion={initialRegion}
           onPress={onMapPress}
           onMapReady={() => {
-            // Fit map to show pickup + drop with proper padding
             const pts: { latitude: number; longitude: number }[] = [];
             if (pickupLocation) pts.push(pickupLocation);
             if (effectiveDropLocation && !isSingleLocationRoundTrip) pts.push(effectiveDropLocation);
             if (pts.length >= 2) {
               setTimeout(() => {
                 mapRef.current?.fitToCoordinates(pts, {
-                  edgePadding: { top: 40, bottom: 40, left: 40, right: 40 },
+                  edgePadding: { top: 36, bottom: 48, left: 36, right: 36 },
                   animated: true,
                 });
               }, 400);
@@ -1258,264 +1268,142 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
             const lng = Number((d as any)?.location?.longitude);
             if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
             return (
-              <Marker
+              <NearbyDriverMarker
                 key={String((d as any)?.id)}
-                coordinate={{ latitude: lat, longitude: lng }}
-                tracksViewChanges={false}
-                anchor={{ x: 0.5, y: 0.5 }}
-                flat
+                latitude={lat}
+                longitude={lng}
+                size={26}
                 zIndex={3}
-              >
-                <Image
-                  source={CAR_IMAGE}
-                  style={{ width: 22, height: 22 }}
-                  resizeMode="contain"
-                  fadeDuration={0}
-                />
-              </Marker>
+              />
             );
           })}
         </MapView>
-        <View style={styles.mapTopBar}>
-          <Text style={styles.mapHint} numberOfLines={1}>
-            Tap map to set {isSingleLocationRoundTrip ? 'Pickup' : mapSelectTarget === 'pickup' ? 'Pickup' : 'Drop'}
-          </Text>
+
+        {/* Floating hint pill */}
+        <View style={styles.mapTopBar} pointerEvents="box-none">
+          <View style={styles.mapHintPill}>
+            <Icon name="gesture-tap" size={14} color="#C9A84C" />
+            <Text style={styles.mapHint} numberOfLines={1}>
+              Tap map: {isSingleLocationRoundTrip ? 'Pickup' : mapSelectTarget === 'pickup' ? 'Pickup' : 'Drop'}
+            </Text>
+          </View>
+          {isLoadingRoute || isPicking ? (
+            <View style={styles.mapLoading}>
+              <ActivityIndicator size="small" color="#C9A84C" />
+              <Text style={styles.mapLoadingText}>{isPicking ? 'Updating' : 'Route…'}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Bottom overlay: compact Pickup/Drop switcher + GPS button */}
+        <View style={styles.mapBottomBar} pointerEvents="box-none">
+          <View style={styles.mapSelectPillWrap}>
+            <TouchableOpacity
+              style={[styles.mapSelectChip, mapSelectTarget === 'pickup' && styles.mapSelectChipActive]}
+              onPress={() => setMapSelectTarget('pickup')}
+            >
+              <Text style={[styles.mapSelectChipText, mapSelectTarget === 'pickup' && styles.mapSelectChipTextActive]}>
+                Pickup
+              </Text>
+            </TouchableOpacity>
+            {!isSingleLocationRoundTrip ? (
+              <TouchableOpacity
+                style={[styles.mapSelectChip, mapSelectTarget === 'drop' && styles.mapSelectChipActive]}
+                onPress={() => setMapSelectTarget('drop')}
+              >
+                <Text style={[styles.mapSelectChipText, mapSelectTarget === 'drop' && styles.mapSelectChipTextActive]}>
+                  Drop
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <TouchableOpacity style={styles.mapLocateIcon} onPress={useCurrentLocation}>
             <Icon name="crosshairs-gps" size={18} color="#C9A84C" />
           </TouchableOpacity>
         </View>
-
-        <View style={styles.mapSelectRow}>
-          <TouchableOpacity
-            style={[styles.mapSelectChip, styles.mapSelectChipLeft, mapSelectTarget === 'pickup' ? styles.mapSelectChipActive : null]}
-            onPress={() => setMapSelectTarget('pickup')}
-          >
-            <Text style={[styles.mapSelectChipText, mapSelectTarget === 'pickup' ? styles.mapSelectChipTextActive : null]}>
-              Pickup
-            </Text>
-          </TouchableOpacity>
-          {!isSingleLocationRoundTrip ? (
-            <TouchableOpacity
-              style={[styles.mapSelectChip, mapSelectTarget === 'drop' ? styles.mapSelectChipActive : null]}
-              onPress={() => setMapSelectTarget('drop')}
-            >
-              <Text style={[styles.mapSelectChipText, mapSelectTarget === 'drop' ? styles.mapSelectChipTextActive : null]}>
-                Drop
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {isLoadingRoute || isPicking ? (
-          <View style={styles.mapLoading}>
-            <ActivityIndicator size="small" color="#C9A84C" />
-            <Text style={styles.mapLoadingText}>{isPicking ? 'Updating...' : 'Loading route...'}</Text>
-          </View>
-        ) : null}
       </View>
 
+      {/* Main Sheet */}
       <View style={styles.sheetWrap}>
-        <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
-          {/* ── Pickup & Drop locations (top for easy access) ── */}
+        <ScrollView
+          style={styles.sheet}
+          contentContainerStyle={styles.sheetContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* 1. Route Card + Inline Trip Metrics */}
           <View style={styles.addressCard}>
-            <TouchableOpacity
-              style={styles.addressRow}
-              onPress={() => {
-                setMapSelectTarget('pickup');
-                navigation.navigate('LocationSearch', { target: 'pickup', initialValue: pickupAddress ?? '' });
-              }}
-            >
-              <Icon name="circle" size={12} color="#10b981" />
-              <Text style={styles.addressText} numberOfLines={1}>
-                {pickupAddress ?? 'Search pickup location'}
-              </Text>
-              <Icon name="magnify" size={18} color={G.accent} />
-            </TouchableOpacity>
-            {!isSingleLocationRoundTrip ? (
-              <>
-                <View style={styles.addressDivider} />
+            <View style={styles.routeTimelineWrap}>
+              <View style={styles.routeDotCol}>
+                <View style={[styles.routeDot, { backgroundColor: '#10b981' }]} />
+                {!isSingleLocationRoundTrip ? <View style={styles.routeLine} /> : null}
+                {!isSingleLocationRoundTrip ? <View style={[styles.routeDot, styles.routeDotDrop]} /> : null}
+              </View>
+              <View style={styles.routeInputsCol}>
                 <TouchableOpacity
                   style={styles.addressRow}
                   onPress={() => {
-                    setMapSelectTarget('drop');
-                    navigation.navigate('LocationSearch', { target: 'drop', initialValue: dropAddress ?? '' });
+                    setMapSelectTarget('pickup');
+                    navigation.navigate('LocationSearch', { target: 'pickup', initialValue: pickupAddress ?? '' });
                   }}
                 >
-                  <Icon name="map-marker" size={12} color="#ef4444" />
-                  <Text style={[styles.addressText, !dropAddress && { color: G.accent }]} numberOfLines={1}>
-                    {dropAddress ?? 'Search drop location'}
+                  <Text style={styles.addressText} numberOfLines={1}>
+                    {pickupAddress ?? 'Search pickup location'}
                   </Text>
-                  <Icon name="magnify" size={18} color={G.accent} />
+                  <Icon name="magnify" size={16} color={G.accent} />
                 </TouchableOpacity>
-              </>
-            ) : null}
-          </View>
-
-          <View style={styles.metaRow}>
-            <View style={styles.metaItem}>
-              <Icon name="map-marker-distance" size={18} color="#8A8A8A" />
-              <Text style={styles.metaText}>{routeInfo ? `${estimate.distanceKm.toFixed(1)} km` : '—'}</Text>
-            </View>
-            <View style={[styles.metaItem, styles.metaItemMid]}>
-              <Icon name="clock-outline" size={18} color="#8A8A8A" />
-              <Text style={styles.metaText}>{routeInfo ? `${Math.round(estimate.durationMin)} min` : '—'}</Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Icon name="cash" size={18} color="#8A8A8A" />
-              <Text style={styles.metaText}>₹{estimate.total}</Text>
-            </View>
-          </View>
-
-          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>When</Text>
-          <View style={styles.tripRow}>
-            <TouchableOpacity
-              onPress={() => setTimingMode('NOW')}
-              style={[styles.tripPill, timingMode === 'NOW' ? styles.tripPillActive : styles.tripPillInactive]}
-            >
-              <Text style={[styles.tripText, timingMode === 'NOW' ? styles.tripTextActive : styles.tripTextInactive]}>Now</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setTimingMode('SCHEDULED');
-                setPendingScheduleTime(scheduledTime ?? new Date(minScheduledTime.getTime()));
-                setShowScheduleModal(true);
-              }}
-              style={[styles.tripPill, timingMode === 'SCHEDULED' ? styles.tripPillActive : styles.tripPillInactive]}
-            >
-              <Text style={[styles.tripText, timingMode === 'SCHEDULED' ? styles.tripTextActive : styles.tripTextInactive]}>Schedule</Text>
-            </TouchableOpacity>
-          </View>
-
-          {timingMode === 'SCHEDULED' ? (
-            <TouchableOpacity
-              style={[styles.promoBtn, { marginTop: 8 }]}
-              onPress={() => {
-                setPendingScheduleTime(scheduledTime ?? new Date(minScheduledTime.getTime()));
-                setShowScheduleModal(true);
-              }}
-            >
-              <Icon name="clock-outline" size={18} color="#C9A84C" />
-              <Text style={styles.promoBtnText}>
-                {scheduledTime ? formatDateTime(scheduledTime) : 'Select scheduled time'}
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-
-          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Promo Code</Text>
-          <View style={styles.promoRow}>
-            <TouchableOpacity
-              style={[styles.promoBtn, promoInfo ? styles.promoBtnApplied : null]}
-              onPress={() =>
-                navigation.navigate('PromoCodes', {
-                  onSelect: (code: string) => {
-                    setPromoCode(code);
-                    void applyPromoCode(code, false);
-                  },
-                })
-              }
-            >
-              <Icon name="ticket-percent" size={18} color={promoInfo ? '#10b981' : '#C9A84C'} />
-              <Text style={[styles.promoBtnText, promoInfo ? { color: '#10b981' } : null]} numberOfLines={1}>
-                {promoInfo ? `${promoInfo.code} applied` : promoCode ? promoCode : 'Select promo code'}
-              </Text>
-            </TouchableOpacity>
-            {promoInfo ? (
-              <TouchableOpacity
-                style={styles.promoRemove}
-                onPress={() => {
-                  setPromoCode('');
-                  setPromoInfo(null);
-                }}
-              >
-                <Icon name="close" size={18} color="#ef4444" />
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[styles.promoApply, isApplyingPromo ? { opacity: 0.6 } : null]}
-                disabled={isApplyingPromo}
-                onPress={() => void applyPromoCode(promoCode, false)}
-              >
-                <Text style={styles.promoApplyText}>{isApplyingPromo ? '…' : 'Apply'}</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {promoInfo ? (
-            <View style={styles.promoInfoCard}>
-              <View style={styles.promoInfoRow}>
-                <Icon name="check-circle" size={15} color="#10b981" />
-                <Text style={styles.promoInfoText}>
-                  ₹{Math.round(promoInfo.discountAmount)} instant off
-                  {promoInfo.walletCashback > 0
-                    ? `  +  ₹${Math.round(promoInfo.walletCashback)} wallet cashback`
-                    : ''}
-                </Text>
+                {!isSingleLocationRoundTrip ? (
+                  <>
+                    <View style={styles.addressDivider} />
+                    <TouchableOpacity
+                      style={styles.addressRow}
+                      onPress={() => {
+                        setMapSelectTarget('drop');
+                        navigation.navigate('LocationSearch', { target: 'drop', initialValue: dropAddress ?? '' });
+                      }}
+                    >
+                      <Text style={[styles.addressText, !dropAddress && { color: G.accent }]} numberOfLines={1}>
+                        {dropAddress ?? 'Search drop location'}
+                      </Text>
+                      <Icon name="magnify" size={16} color={G.accent} />
+                    </TouchableOpacity>
+                  </>
+                ) : null}
               </View>
-              {promoInfo.walletCashback > 0 ? (
-                <Text style={styles.promoInfoSub}>
-                  Cashback is added to your wallet after trip completion for your next ride.
-                </Text>
-              ) : null}
             </View>
-          ) : null}
 
-          <Text style={styles.sectionTitle}>Car Type</Text>
-          <View style={styles.tripRow}>
-            {([VehicleType.CAR, VehicleType.SEDAN, VehicleType.HATCHBACK, VehicleType.SUV, VehicleType.LUXURY] as const).map((t) => {
-              const active = vehicleType === t;
-              const label =
-                t === VehicleType.CAR
-                  ? 'Car'
-                  : t === VehicleType.SEDAN
-                    ? 'Sedan'
-                    : t === VehicleType.HATCHBACK
-                      ? 'Hatch'
-                      : t === VehicleType.SUV
-                        ? 'SUV'
-                        : 'Luxury';
-              return (
-                <TouchableOpacity
-                  key={t}
-                  onPress={() => setVehicleType(t)}
-                  style={[styles.tripPill, active ? styles.tripPillActive : styles.tripPillInactive]}
-                >
-                  <Text style={[styles.tripText, active ? styles.tripTextActive : styles.tripTextInactive]}>{label}</Text>
-                </TouchableOpacity>
-              );
-            })}
+            <View style={styles.routeMetaStrip}>
+              <View style={styles.routeMetaItem}>
+                <Icon name="map-marker-distance" size={14} color="#8A8A8A" />
+                <Text style={styles.routeMetaText}>{routeInfo ? `${estimate.distanceKm.toFixed(1)} km` : '—'}</Text>
+              </View>
+              <View style={styles.routeMetaDot} />
+              <View style={styles.routeMetaItem}>
+                <Icon name="clock-outline" size={14} color="#8A8A8A" />
+                <Text style={styles.routeMetaText}>{routeInfo ? `${Math.round(estimate.durationMin)} min` : '—'}</Text>
+              </View>
+              <View style={styles.routeMetaDot} />
+              <View style={styles.routeMetaItem}>
+                <Icon name="shield-check" size={14} color="#10b981" />
+                <Text style={[styles.routeMetaText, { color: '#10b981' }]}>No surge</Text>
+              </View>
+            </View>
           </View>
 
-          <Text style={styles.sectionTitle}>Transmission</Text>
-          <View style={styles.tripRow}>
-            {[TransmissionType.MANUAL, TransmissionType.AUTOMATIC].map((t) => {
-              const active = transmissionType === t;
-              const label = t === TransmissionType.MANUAL ? 'Manual' : 'Automatic';
-              return (
-                <TouchableOpacity
-                  key={t}
-                  onPress={() => setTransmissionType(t)}
-                  style={[styles.tripPill, active ? styles.tripPillActive : styles.tripPillInactive]}
-                >
-                  <Text style={[styles.tripText, active ? styles.tripTextActive : styles.tripTextInactive]}>{label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {/* Trip Type — REQUIRED */}
-          <View style={[
-            styles.tripTypeSection,
-            !tripType && styles.tripTypeSectionRequired,
-          ]}>
-            <View style={styles.tripTypeTitleRow}>
-              <Text style={[styles.sectionTitle, { marginTop: 0 }]}>Trip Type</Text>
+          {/* 2. Trip Type + Duration (Grouped Card) */}
+          <View style={[styles.card, !tripType && styles.cardRequired]}>
+            <View style={styles.cardHeaderRow}>
+              <Text style={styles.cardLabel}>Trip Type</Text>
               {!tripType ? (
                 <View style={styles.requiredBadge}>
-                  <Text style={styles.requiredBadgeText}>Required ✱</Text>
+                  <Text style={styles.requiredBadgeText}>Required</Text>
                 </View>
-              ) : null}
+              ) : (
+                <Text style={styles.cardSubHint}>{estimate.label}</Text>
+              )}
             </View>
-            <View style={[styles.tripRow, { marginTop: 8 }]}>
+
+            <View style={styles.segmentedRow}>
               {[TripType.ONE_WAY, TripType.ROUND_TRIP, TripType.OUTSTATION].map((t) => {
                 const active = tripType === t;
                 const label = t === TripType.ONE_WAY ? 'One Way' : t === TripType.ROUND_TRIP ? 'Round Trip' : 'Outstation';
@@ -1524,124 +1412,148 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                     key={t}
                     onPress={() => {
                       setTripType(t);
-                      if (t === TripType.OUTSTATION) {
-                        setRequestedHours(12);
-                      }
+                      if (t === TripType.OUTSTATION) setRequestedHours(12);
                     }}
-                    style={[styles.tripPill, active ? styles.tripPillActive : styles.tripPillInactive]}
+                    style={[styles.segBtn, active && styles.segBtnActive]}
                   >
-                    <Text style={[styles.tripText, active ? styles.tripTextActive : styles.tripTextInactive]}>{label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            {!tripType ? (
-              <Text style={styles.tripTypeHint}>👆 Select a trip type to enable the Request button</Text>
-            ) : null}
-          </View>
-
-          {tripType === TripType.OUTSTATION ? (
-            <View style={styles.tripRow}>
-              {([
-                { key: 'ROUND_TRIP', label: 'Round Trip' },
-                { key: 'ONE_WAY', label: 'One Way Trip' },
-              ] as const).map((opt) => {
-                const active = outstationTripType === opt.key;
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    onPress={() => {
-                      setOutstationTripType(opt.key);
-                      setRequestedHours(opt.key === 'ONE_WAY' ? 4 : 12);
-                      if (opt.key === 'ROUND_TRIP') setMapSelectTarget('pickup');
-                    }}
-                    style={[styles.tripPill, active ? styles.tripPillActive : styles.tripPillInactive]}
-                  >
-                    <Text style={[styles.tripText, active ? styles.tripTextActive : styles.tripTextInactive]}>{opt.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ) : null}
-
-          <Text style={styles.sectionTitle}>{tripType === TripType.OUTSTATION ? 'Estimated Usage' : 'Hours'}</Text>
-          {tripType === TripType.OUTSTATION ? (
-            <View style={styles.tripRow}>
-              {(outstationTripType === 'ROUND_TRIP'
-                ? [
-                  { h: 12, label: '12\nHrs' },
-                  { h: 16, label: '16\nHrs' },
-                  { h: 20, label: '20\nHrs' },
-                  { h: 24, label: '1\nDay' },
-                  { h: 48, label: '2\nDays' },
-                  { h: 72, label: '3\nDays' },
-                  { h: 96, label: '4\nDays' },
-                  { h: 120, label: '5\nDays' },
-                ]
-                : [
-                  { h: 4,  label: '4\nHrs'  },
-                  { h: 6,  label: '6\nHrs'  },
-                  { h: 8,  label: '8\nHrs'  },
-                  { h: 10, label: '10\nHrs' },
-                  { h: 12, label: '12\nHrs' },
-                  { h: 14, label: '14\nHrs' },
-                  { h: 16, label: '16\nHrs' },
-                  { h: 18, label: '18\nHrs' },
-                ]
-              ).map((opt) => {
-                const active = Math.round(requestedHours || 12) === opt.h;
-                return (
-                  <TouchableOpacity
-                    key={String(opt.h)}
-                    onPress={() => setRequestedHours(opt.h)}
-                    style={[styles.tripPill, active ? styles.tripPillActive : styles.tripPillInactive]}
-                  >
-                    <Text style={[styles.tripText, active ? styles.tripTextActive : styles.tripTextInactive]}>{opt.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ) : (
-            <View style={styles.hoursRow}>
-              {/* Decrease button */}
-              <TouchableOpacity
-                style={styles.hoursBtn}
-                onPress={() => {
-                  if (tripType === TripType.ONE_WAY) {
-                    const idx = LOCAL_PACKAGES.indexOf(Math.max(1, Math.round(requestedHours || 1)));
-                    const next = idx <= 0 ? LOCAL_PACKAGES[0] : LOCAL_PACKAGES[idx - 1];
-                    setRequestedHours(next);
-                    setHoursInputText(String(next));
-                    return;
-                  }
-                  const next = Math.max(1, Math.round(requestedHours || 1) - 1);
-                  setRequestedHours(next);
-                  setHoursInputText(String(next));
-                }}
-              >
-                <Text style={styles.hoursBtnText}>-</Text>
-              </TouchableOpacity>
-
-              {/* Hours value — editable text or static for ONE_WAY */}
-              <View style={styles.hoursValue}>
-                {tripType === TripType.ONE_WAY ? (
-                  <>
-                    <Text style={styles.hoursValueText}>
-                      {`${(estimate as any).packageHours || 1} hr package`}
+                    <Text style={[styles.segText, active && styles.segTextActive]} numberOfLines={1}>
+                      {label}
                     </Text>
-                    <Text style={styles.hoursHintText}>{estimate.label}</Text>
-                  </>
-                ) : (
-                  <>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {!tripType ? (
+              <Text style={styles.tripTypeHint}>Pick a trip type to enable booking</Text>
+            ) : null}
+
+            {tripType === TripType.OUTSTATION ? (
+              <View style={[styles.segmentedRow, { marginTop: 8 }]}>
+                {([
+                  { key: 'ROUND_TRIP', label: 'Round Trip' },
+                  { key: 'ONE_WAY', label: 'One Way Trip' },
+                ] as const).map((opt) => {
+                  const active = outstationTripType === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      onPress={() => {
+                        setOutstationTripType(opt.key);
+                        setRequestedHours(opt.key === 'ONE_WAY' ? 4 : 12);
+                        if (opt.key === 'ROUND_TRIP') setMapSelectTarget('pickup');
+                      }}
+                      style={[styles.segBtn, active && styles.segBtnActive]}
+                    >
+                      <Text style={[styles.segText, active && styles.segTextActive]}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {/* Inline Duration / Hours */}
+            <View style={styles.cardInlineDivider} />
+            {tripType === TripType.OUTSTATION ? (
+              <>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.cardMiniLabel}>Usage Package</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (outstationTripType === 'ROUND_TRIP') {
+                        showAlert('Outstation Charges', 'Extra time is charged at ₹60/hr only if trip exceeds the selected package hours.');
+                        return;
+                      }
+                      showAlert(
+                        'Outstation Charges',
+                        'One-way charge applies only after 200 km from pickup: ₹6/km above 200 km. Extra time is charged at ₹99/hr only if trip exceeds the selected package hours.'
+                      );
+                    }}
+                  >
+                    <Text style={styles.chargesLink}>Charges info</Text>
+                  </TouchableOpacity>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.hScrollRow}
+                >
+                  {(outstationTripType === 'ROUND_TRIP'
+                    ? [
+                      { h: 12, label: '12 Hrs' },
+                      { h: 16, label: '16 Hrs' },
+                      { h: 20, label: '20 Hrs' },
+                      { h: 24, label: '1 Day' },
+                      { h: 48, label: '2 Days' },
+                      { h: 72, label: '3 Days' },
+                      { h: 96, label: '4 Days' },
+                      { h: 120, label: '5 Days' },
+                    ]
+                    : [
+                      { h: 4, label: '4 Hrs' },
+                      { h: 6, label: '6 Hrs' },
+                      { h: 8, label: '8 Hrs' },
+                      { h: 10, label: '10 Hrs' },
+                      { h: 12, label: '12 Hrs' },
+                      { h: 14, label: '14 Hrs' },
+                      { h: 16, label: '16 Hrs' },
+                      { h: 18, label: '18 Hrs' },
+                    ]
+                  ).map((opt) => {
+                    const active = Math.round(requestedHours || 12) === opt.h;
+                    return (
+                      <TouchableOpacity
+                        key={String(opt.h)}
+                        onPress={() => setRequestedHours(opt.h)}
+                        style={[styles.hChip, active && styles.hChipActive]}
+                      >
+                        <Text style={[styles.hChipText, active && styles.hChipTextActive]}>{opt.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                <Text style={styles.outstationNote}>
+                  Food & accommodation must be provided for the driver
+                </Text>
+              </>
+            ) : (
+              <View style={styles.hoursCompactRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardMiniLabel}>Duration</Text>
+                  <Text style={styles.hoursHintText} numberOfLines={1}>
+                    {tripType === TripType.ONE_WAY
+                      ? `${(estimate as any).packageHours || 1} hr package`
+                      : estimate.label}
+                  </Text>
+                </View>
+                <View style={styles.hoursStepper}>
+                  <TouchableOpacity
+                    style={styles.hoursBtn}
+                    onPress={() => {
+                      if (tripType === TripType.ONE_WAY) {
+                        const idx = LOCAL_PACKAGES.indexOf(Math.max(1, Math.round(requestedHours || 1)));
+                        const next = idx <= 0 ? LOCAL_PACKAGES[0] : LOCAL_PACKAGES[idx - 1];
+                        setRequestedHours(next);
+                        setHoursInputText(String(next));
+                        return;
+                      }
+                      const next = Math.max(1, Math.round(requestedHours || 1) - 1);
+                      setRequestedHours(next);
+                      setHoursInputText(String(next));
+                    }}
+                  >
+                    <Icon name="minus" size={16} color={G.textPrimary} />
+                  </TouchableOpacity>
+
+                  {tripType === TripType.ONE_WAY ? (
+                    <Text style={styles.hoursStepperVal}>{(estimate as any).packageHours || 1} hr</Text>
+                  ) : (
                     <View style={styles.hoursInputRow}>
                       <TextInput
                         style={styles.hoursInput}
                         keyboardType="number-pad"
                         value={hoursInputText}
-                        onChangeText={(txt) => {
-                          // Allow typing freely; only clamp on blur
-                          setHoursInputText(txt.replace(/[^0-9]/g, ''));
-                        }}
+                        onChangeText={(txt) => setHoursInputText(txt.replace(/[^0-9]/g, ''))}
                         onBlur={() => {
                           const parsed = parseInt(hoursInputText, 10);
                           const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(12, parsed)) : 1;
@@ -1654,135 +1566,303 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                       />
                       <Text style={styles.hoursInputSuffix}>hr</Text>
                     </View>
-                    <Text style={styles.hoursHintText}>{estimate.label}</Text>
-                  </>
-                )}
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.hoursBtn}
+                    onPress={() => {
+                      if (tripType === TripType.ONE_WAY) {
+                        const idx = LOCAL_PACKAGES.indexOf(Math.max(1, Math.round(requestedHours || 1)));
+                        const next =
+                          idx >= LOCAL_PACKAGES.length - 1 ? LOCAL_PACKAGES[LOCAL_PACKAGES.length - 1] : LOCAL_PACKAGES[idx + 1];
+                        setRequestedHours(next);
+                        setHoursInputText(String(next));
+                        return;
+                      }
+                      const next = Math.min(12, Math.round(requestedHours || 1) + 1);
+                      setRequestedHours(next);
+                      setHoursInputText(String(next));
+                    }}
+                  >
+                    <Icon name="plus" size={16} color={G.textPrimary} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+
+          {/* 3. Car Type (Single-line Horizontal) + Transmission & When (2-col) */}
+          <View style={styles.card}>
+            <Text style={styles.cardMiniLabel}>Vehicle</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.hScrollRow}
+            >
+              {([VehicleType.CAR, VehicleType.SEDAN, VehicleType.HATCHBACK, VehicleType.SUV, VehicleType.LUXURY] as const).map((t) => {
+                const active = vehicleType === t;
+                const label =
+                  t === VehicleType.CAR ? 'Car'
+                    : t === VehicleType.SEDAN ? 'Sedan'
+                      : t === VehicleType.HATCHBACK ? 'Hatch'
+                        : t === VehicleType.SUV ? 'SUV'
+                          : 'Luxury';
+                return (
+                  <TouchableOpacity
+                    key={t}
+                    onPress={() => setVehicleType(t)}
+                    style={[styles.hChip, active && styles.hChipActive]}
+                  >
+                    <Text style={[styles.hChipText, active && styles.hChipTextActive]}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.twoColItem}>
+                <Text style={styles.cardMiniLabel}>Transmission</Text>
+                <View style={[styles.segmentedRow, { marginTop: 6 }]}>
+                  {[TransmissionType.MANUAL, TransmissionType.AUTOMATIC].map((t) => {
+                    const active = transmissionType === t;
+                    const label = t === TransmissionType.MANUAL ? 'Manual' : 'Auto';
+                    return (
+                      <TouchableOpacity
+                        key={t}
+                        onPress={() => setTransmissionType(t)}
+                        style={[styles.segBtnCompact, active && styles.segBtnActive]}
+                      >
+                        <Text style={[styles.segTextCompact, active && styles.segTextActive]}>{label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
 
-              {/* Increase button */}
+              <View style={styles.twoColItem}>
+                <Text style={styles.cardMiniLabel}>When</Text>
+                <View style={[styles.segmentedRow, { marginTop: 6 }]}>
+                  <TouchableOpacity
+                    onPress={() => setTimingMode('NOW')}
+                    style={[styles.segBtnCompact, timingMode === 'NOW' && styles.segBtnActive]}
+                  >
+                    <Text style={[styles.segTextCompact, timingMode === 'NOW' && styles.segTextActive]}>Now</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setTimingMode('SCHEDULED');
+                      setPendingScheduleTime(scheduledTime ?? new Date(minScheduledTime.getTime()));
+                      setShowScheduleModal(true);
+                    }}
+                    style={[styles.segBtnCompact, timingMode === 'SCHEDULED' && styles.segBtnActive]}
+                  >
+                    <Text style={[styles.segTextCompact, timingMode === 'SCHEDULED' && styles.segTextActive]}>Later</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+
+            {timingMode === 'SCHEDULED' ? (
               <TouchableOpacity
-                style={styles.hoursBtn}
+                style={styles.scheduleSummaryBar}
                 onPress={() => {
-                  if (tripType === TripType.ONE_WAY) {
-                    const idx = LOCAL_PACKAGES.indexOf(Math.max(1, Math.round(requestedHours || 1)));
-                    const next =
-                      idx >= LOCAL_PACKAGES.length - 1 ? LOCAL_PACKAGES[LOCAL_PACKAGES.length - 1] : LOCAL_PACKAGES[idx + 1];
-                    setRequestedHours(next);
-                    setHoursInputText(String(next));
-                    return;
-                  }
-                  const next = Math.min(12, Math.round(requestedHours || 1) + 1);
-                  setRequestedHours(next);
-                  setHoursInputText(String(next));
+                  setPendingScheduleTime(scheduledTime ?? new Date(minScheduledTime.getTime()));
+                  setShowScheduleModal(true);
                 }}
               >
-                <Text style={styles.hoursBtnText}>+</Text>
+                <Icon name="calendar-clock" size={16} color="#C9A84C" />
+                <Text style={styles.scheduleSummaryText} numberOfLines={1}>
+                  {scheduledTime ? formatDateTime(scheduledTime) : 'Select scheduled time'}
+                </Text>
+                <Text style={styles.scheduleChangeLink}>Change</Text>
               </TouchableOpacity>
-            </View>
-          )}
+            ) : null}
+          </View>
 
-          {tripType === TripType.OUTSTATION ? (
-            <Text style={[styles.promoBtnText, { marginTop: 6, color: '#CCCCCC' }]}>
-              Food and accommodation must be provided for driver
-            </Text>
-          ) : null}
-
-          {tripType === TripType.OUTSTATION ? (
+          {/* 4. Options, Offers & Wallet (Grouped Compact Rows) */}
+          <View style={styles.groupedCard}>
+            {/* Experienced Driver */}
             <TouchableOpacity
-              onPress={() => {
-                if (outstationTripType === 'ROUND_TRIP') {
-                  showAlert('Outstation Charges', 'Extra time is charged at ₹60/hr only if trip exceeds the selected package hours.');
-                  return;
-                }
-                showAlert(
-                  'Outstation Charges',
-                  'One-way charge applies only after 200 km from pickup: ₹6/km above 200 km. Extra time is charged at ₹99/hr only if trip exceeds the selected package hours.'
-                );
-              }}
-              style={{ marginTop: 8 }}
+              style={styles.listRow}
+              activeOpacity={0.75}
+              onPress={() => setRequireExperienced((prev) => !prev)}
             >
-              <Text style={[styles.promoBtnText, { color: G.accent, fontWeight: '700' }]}>View charges details</Text>
+              <View style={[styles.rowIconBox, requireExperienced && styles.rowIconBoxGold]}>
+                <Icon name="shield-account" size={17} color="#C9A84C" />
+              </View>
+              <View style={styles.rowTextCol}>
+                <Text style={styles.rowTitle} numberOfLines={1}>Experienced Driver</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  {discountPreview?.isPremium ? 'Included free with Premium' : 'Top-rated drivers (+₹75)'}
+                </Text>
+              </View>
+              {discountPreview?.isPremium && requireExperienced ? (
+                <Text style={styles.freePill}>FREE</Text>
+              ) : null}
+              <View style={[styles.checkboxContainer, requireExperienced && styles.checkboxActive]}>
+                {requireExperienced ? <Icon name="check" size={13} color="#0A0A0A" /> : null}
+              </View>
             </TouchableOpacity>
-          ) : null}
 
+            <View style={styles.rowDivider} />
+
+            {/* Promo Code */}
+            <View style={styles.listRow}>
+              <TouchableOpacity
+                style={styles.listRowMainTap}
+                activeOpacity={0.75}
+                onPress={() =>
+                  navigation.navigate('PromoCodes', {
+                    onSelect: (code: string) => {
+                      setPromoCode(code);
+                      void applyPromoCode(code, false);
+                    },
+                  })
+                }
+              >
+                <View style={[styles.rowIconBox, promoInfo && styles.rowIconBoxGreen]}>
+                  <Icon name="ticket-percent" size={17} color={promoInfo ? '#10b981' : '#C9A84C'} />
+                </View>
+                <View style={styles.rowTextCol}>
+                  <Text style={[styles.rowTitle, promoInfo && { color: '#10b981' }]} numberOfLines={1}>
+                    {promoInfo ? `${promoInfo.code} applied` : promoCode ? promoCode : 'Apply Promo Code'}
+                  </Text>
+                  <Text style={styles.rowSub} numberOfLines={1}>
+                    {promoInfo
+                      ? `₹${Math.round(fareSummary.promoDiscount)} off${fareSummary.promoCashback > 0 ? ` + ₹${Math.round(fareSummary.promoCashback)} cashback` : ''}`
+                      : 'Tap to browse offers (try FIRSTRIDE)'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+              {promoInfo ? (
+                <TouchableOpacity
+                  style={styles.inlineRemoveBtn}
+                  onPress={() => {
+                    setPromoCode('');
+                    setPromoInfo(null);
+                  }}
+                >
+                  <Icon name="close" size={16} color="#ef4444" />
+                </TouchableOpacity>
+              ) : promoCode ? (
+                <TouchableOpacity
+                  style={[styles.inlineApplyBtn, isApplyingPromo && { opacity: 0.6 }]}
+                  disabled={isApplyingPromo}
+                  onPress={() => void applyPromoCode(promoCode, false)}
+                >
+                  <Text style={styles.inlineApplyText}>{isApplyingPromo ? '…' : 'Apply'}</Text>
+                </TouchableOpacity>
+              ) : (
+                <Icon name="chevron-right" size={18} color="#6b7280" />
+              )}
+            </View>
+
+            {/* Use Wallet Balance */}
+            {paymentMethod !== 'WALLET' ? (
+              <>
+                <View style={styles.rowDivider} />
+                <TouchableOpacity
+                  style={[styles.listRow, walletBalance <= 0 && { opacity: 0.55 }]}
+                  activeOpacity={0.75}
+                  disabled={walletBalance <= 0}
+                  onPress={() => setUseWallet((prev) => !prev)}
+                >
+                  <View style={[styles.rowIconBox, useWallet && walletBalance > 0 && styles.rowIconBoxGreen]}>
+                    <Icon name="wallet-outline" size={17} color={useWallet && walletBalance > 0 ? '#10b981' : '#C9A84C'} />
+                  </View>
+                  <View style={styles.rowTextCol}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>Use Wallet Balance</Text>
+                    <Text style={styles.rowSub} numberOfLines={1}>
+                      {walletBalance > 0
+                        ? useWallet
+                          ? `₹${Math.round(fareSummary.walletApplied)} of ₹${Math.round(walletBalance)} applied`
+                          : `Available: ₹${Math.round(walletBalance)}`
+                        : '₹0 balance (earn ₹50 via FIRSTRIDE)'}
+                    </Text>
+                  </View>
+                  {useWallet && fareSummary.walletApplied > 0 ? (
+                    <Text style={styles.walletAppliedPill}>-₹{Math.round(fareSummary.walletApplied)}</Text>
+                  ) : null}
+                  <View style={[styles.checkboxContainer, useWallet && walletBalance > 0 && styles.checkboxActiveGreen]}>
+                    {useWallet && walletBalance > 0 ? <Icon name="check" size={13} color="#ffffff" /> : null}
+                  </View>
+                </TouchableOpacity>
+              </>
+            ) : null}
+          </View>
+
+          {/* 5. Payment Method (uses existing selector) */}
+          <View style={styles.paymentWrap}>
+            <PaymentMethodSelector
+              selected={paymentMethod}
+              onSelect={(method) => {
+                setPaymentMethod(method);
+                if (method === 'WALLET') setUseWallet(false);
+              }}
+              walletBalance={walletBalance}
+            />
+          </View>
+        </ScrollView>
+
+        {/* Sticky Smart Footer: Live Final Price + Fare Details + Request CTA */}
+        <View style={styles.footer}>
           <TouchableOpacity
-            style={[styles.toggleRow, requireExperienced && styles.toggleRowActive]}
-            onPress={() => setRequireExperienced((prev) => !prev)}
+            style={styles.footerPriceCol}
+            activeOpacity={0.7}
+            onPress={() => setShowFareModal(true)}
           >
-            <View style={styles.toggleTextCol}>
-              <Text style={styles.toggleMainText}>Hire Experienced Driver</Text>
-              <Text style={styles.toggleSubText}>Top-rated drivers for your journey (+₹75)</Text>
+            <View style={styles.footerPriceRow}>
+              <Text style={styles.footerPrice} numberOfLines={1} adjustsFontSizeToFit>
+                ₹{Math.round(fareSummary.payableTotal)}
+              </Text>
+              {(fareSummary.totalDiscount > 0 || fareSummary.walletApplied > 0) ? (
+                <Text style={styles.footerStrikePrice}>
+                  ₹{Math.round(fareSummary.baseFare + fareSummary.experiencedFee)}
+                </Text>
+              ) : null}
             </View>
-            <View style={[styles.checkboxContainer, requireExperienced && styles.checkboxActive]}>
-              {requireExperienced && <Icon name="check" size={14} color="#ffffff" />}
+            <View style={styles.footerDetailsLinkRow}>
+              <Text style={styles.footerDetailsLink}>Fare details</Text>
+              <Icon name="chevron-up" size={14} color={G.accent} />
             </View>
+            {fareSummary.promoCashback > 0 ? (
+              <Text style={styles.footerCashbackHint} numberOfLines={1}>
+                +₹{Math.round(fareSummary.promoCashback)} cashback
+              </Text>
+            ) : null}
           </TouchableOpacity>
 
-          <Text style={styles.sectionTitle}>Payment</Text>
-          <PaymentMethodSelector
-            selected={paymentMethod}
-            onSelect={(method) => {
-              setPaymentMethod(method);
-              if (method === 'WALLET') setUseWallet(false);
-            }}
-            walletBalance={walletBalance}
-          />
+          <TouchableOpacity
+            style={[styles.cta, (!canConfirm || !isServiceable) && styles.ctaDisabled]}
+            disabled={!canConfirm || !isServiceable || isSubmitting}
+            onPress={requestDriver}
+          >
+            <Text style={styles.ctaText} numberOfLines={1}>
+              {isSubmitting ? 'Requesting…' : 'Request Driver'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
 
-          {paymentMethod !== 'WALLET' ? (
-            <TouchableOpacity
-              style={[
-                styles.walletToggleRow,
-                useWallet && walletBalance > 0 ? styles.walletToggleRowActive : null,
-                walletBalance <= 0 ? { opacity: 0.55 } : null,
-              ]}
-              activeOpacity={0.75}
-              disabled={walletBalance <= 0}
-              onPress={() => setUseWallet((prev) => !prev)}
-            >
-              <View style={[styles.walletIconBox, useWallet && walletBalance > 0 ? { backgroundColor: 'rgba(16,185,129,0.16)' } : null]}>
-                <Icon name="wallet-outline" size={18} color={useWallet && walletBalance > 0 ? '#10b981' : '#C9A84C'} />
-              </View>
-              <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={styles.walletToggleTitle} numberOfLines={1}>
-                  Use Wallet Balance
-                </Text>
-                <Text style={styles.walletToggleSub} numberOfLines={1}>
-                  {walletBalance > 0
-                    ? useWallet
-                      ? `Applying ₹${Math.round(fareSummary.walletApplied)} of ₹${Math.round(walletBalance)} available`
-                      : `Available: ₹${Math.round(walletBalance)}`
-                    : 'No balance yet (earn cashback with FIRSTRIDE)'}
-                </Text>
-              </View>
-              {useWallet && fareSummary.walletApplied > 0 ? (
-                <Text style={styles.walletAppliedPill}>-₹{Math.round(fareSummary.walletApplied)}</Text>
-              ) : null}
-              <View style={[styles.checkboxContainer, useWallet && walletBalance > 0 ? styles.checkboxActiveGreen : null]}>
-                {useWallet && walletBalance > 0 ? <Icon name="check" size={14} color="#ffffff" /> : null}
-              </View>
-            </TouchableOpacity>
-          ) : null}
-
-          <View style={styles.fareCardPro}>
-            <View style={styles.fareHeaderPro}>
-              <View style={{ flex: 1, paddingRight: 8 }}>
-                <Text style={styles.fareHeaderLabel}>Estimated Fare</Text>
-                <Text style={styles.fareHeaderTotal} numberOfLines={1} adjustsFontSizeToFit>
-                  ₹{Math.round(fareSummary.payableTotal)}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                <View style={styles.fareHeaderBadge}>
-                  <Icon name="shield-check" size={14} color="#10b981" />
-                  <Text style={styles.fareHeaderBadgeText}>No surge pricing</Text>
-                </View>
-                {discountPreview?.isPremium ? (
-                  <View style={[styles.fareHeaderBadge, { backgroundColor: 'rgba(201,168,76,0.15)', borderColor: G.accent }]}>
-                    <Icon name="star" size={14} color="#C9A84C" />
-                    <Text style={[styles.fareHeaderBadgeText, { color: G.accent }]}>Premium Member</Text>
-                  </View>
-                ) : null}
-              </View>
+      {/* Fare Breakdown Bottom Sheet Modal */}
+      <Modal
+        visible={showFareModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowFareModal(false)}
+      >
+        <TouchableOpacity
+          style={styles.fareModalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowFareModal(false)}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.fareModalSheet}>
+            <View style={styles.fareModalHandle} />
+            <View style={styles.fareModalHeader}>
+              <Text style={styles.fareModalTitle}>Fare Breakdown</Text>
+              <TouchableOpacity onPress={() => setShowFareModal(false)} style={styles.scheduleClose}>
+                <Icon name="close" size={18} color="#C9A84C" />
+              </TouchableOpacity>
             </View>
 
             <View style={styles.fareBreakdownPro}>
@@ -1871,7 +1951,6 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                 <Text style={styles.fareLabel}>Taxes & Fee</Text>
                 <Text style={styles.fareValue}>₹{(estimate as any).taxesFee || 0}</Text>
               </View>
-              {/* Discount section: show promo OR auto-discounts — not both simultaneously */}
               {promoInfo ? (
                 <>
                   <View style={styles.fareRow}>
@@ -1892,7 +1971,6 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                   ) : null}
                 </>
               ) : (
-                // No promo — show auto membership/streak discounts
                 <>
                   {discountPreview && discountPreview.membershipDiscount > 0 ? (
                     <View style={styles.fareRow}>
@@ -1939,20 +2017,9 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
                 </Text>
               </View>
             </View>
-          </View>
-
-        </ScrollView>
-
-        <View style={styles.footer}>
-          <TouchableOpacity
-            style={[styles.cta, !canConfirm || !isServiceable ? styles.ctaDisabled : null]}
-            disabled={!canConfirm || !isServiceable || isSubmitting}
-            onPress={requestDriver}
-          >
-            <Text style={styles.ctaText}>{isSubmitting ? 'Requesting…' : 'Request Driver'}</Text>
           </TouchableOpacity>
-        </View>
-      </View>
+        </TouchableOpacity>
+      </Modal>
 
       <Modal
         visible={showScheduleModal}
@@ -2051,7 +2118,7 @@ const RideConfirmScreen = ({ navigation, route }: Props) => {
             ) : null}
 
             <TouchableOpacity
-              style={[styles.cta, { marginTop: 12 }, !isScheduleSelectionValid ? styles.ctaDisabled : null]}
+              style={[styles.scheduleCta, !isScheduleSelectionValid && styles.ctaDisabled]}
               disabled={!isScheduleSelectionValid}
               onPress={() => {
                 if (!isScheduleSelectionValid) return;
@@ -2075,272 +2142,320 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     backgroundColor: G.glass1,
     borderBottomWidth: 1,
     borderBottomColor: G.border2,
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     backgroundColor: G.glass2,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: G.border3,
   },
-  headerTitle: { fontSize: 16, fontWeight: '700', color: G.textPrimary },
-  mapWrap: { height: 260, backgroundColor: G.glass2 },
-  nearbyDriverMarker: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(10,10,10,0.85)',
+  headerCenter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerTitle: { fontSize: 15, fontWeight: '800', color: G.textPrimary },
+  headerPremiumPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(201,168,76,0.16)',
     borderWidth: 1,
-    borderColor: G.border3,
+    borderColor: 'rgba(201,168,76,0.45)',
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
   },
+  headerPremiumText: { color: G.accent, fontSize: 10, fontWeight: '800' },
+  headerSpacer: { width: 36 },
+
+  mapWrap: { height: 195, backgroundColor: G.glass2 },
   mapTopBar: {
     position: 'absolute',
-    top: 12,
-    left: 12,
-    right: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  mapHint: {
-    flex: 1,
-    backgroundColor: 'rgba(10,10,10,0.85)',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    color: G.textPrimary,
-    fontWeight: '700',
-  },
-  mapLocateIcon: {
-    marginLeft: 10,
-    backgroundColor: 'rgba(10,10,10,0.85)',
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapSelectRow: {
-    position: 'absolute',
-    bottom: 12,
-    left: 12,
-    right: 12,
-    flexDirection: 'row',
-  },
-  mapSelectChip: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(10,10,10,0.85)',
-    alignItems: 'center',
-  },
-  mapSelectChipLeft: { marginRight: 8 },
-  mapSelectChipActive: { backgroundColor: G.accent, borderColor: G.accent },
-  mapSelectChipText: { color: G.textPrimary, fontWeight: '800' },
-  mapSelectChipTextActive: { color: G.textOnAccent },
-  mapLoading: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    backgroundColor: 'rgba(10,10,10,0.85)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  mapLoadingText: { marginLeft: 8, color: G.textPrimary, fontWeight: '600' },
-  sheet: {
-    flex: 1,
-    paddingHorizontal: 16,
-  },
-  sheetContent: {
-    paddingTop: 16,
-    paddingBottom: 24,
-  },
-  sheetWrap: {
-    flex: 1,
-  },
-  footer: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 16,
-    backgroundColor: G.glass1,
-    borderTopWidth: 1,
-    borderTopColor: G.border2,
-  },
-  addressCard: {
-    backgroundColor: G.glass3,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: G.border3,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-  addressRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-  addressText: { flex: 1, marginLeft: 10, color: G.textPrimary, fontWeight: '600', fontSize: 14 },
-  addressDivider: { height: 1, backgroundColor: G.border2, marginVertical: 12 },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, marginBottom: 8 },
-  metaItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    backgroundColor: G.glass2,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: G.border2,
-  },
-  metaItemMid: { marginHorizontal: 10 },
-  metaText: { marginLeft: 8, color: G.textPrimary, fontWeight: '700' },
-  sectionTitle: { fontSize: 14, fontWeight: '700', color: G.textPrimary, marginLeft: 4 },
-  tripRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12 },
-  tripPill: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-    marginRight: 10,
-    marginBottom: 12,
-  },
-  tripPillActive: { backgroundColor: G.glass3, borderColor: G.borderAccent },
-  tripPillInactive: { backgroundColor: G.glass1, borderColor: G.border2 },
-  tripText: { fontWeight: '700', fontSize: 12 },
-  tripTextActive: { color: G.accent },
-  tripTextInactive: { color: G.textSecondary },
-  tripTypeSection: {
-    borderRadius: 14,
-    padding: 12,
-    marginTop: 8,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: 'transparent',
-  },
-  tripTypeSectionRequired: {
-    borderColor: '#f59e0b',
-    backgroundColor: 'rgba(245,158,11,0.06)',
-  },
-  tripTypeTitleRow: {
+    top: 10,
+    left: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    gap: 8,
   },
-  requiredBadge: {
-    backgroundColor: 'rgba(245,158,11,0.15)',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(245,158,11,0.35)',
-  },
-  requiredBadgeText: {
-    color: '#f59e0b',
-    fontWeight: '800',
-    fontSize: 11,
-  },
-  tripTypeHint: {
-    color: '#f59e0b',
-    fontWeight: '700',
-    fontSize: 12,
-    marginTop: 6,
-  },
-  cta: {
-    backgroundColor: G.accent,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  ctaDisabled: { opacity: 0.5 },
-  ctaText: { color: G.textPrimary, fontWeight: '800', fontSize: 16 },
-  promoRow: { flexDirection: 'row', gap: 10, marginTop: 12, marginBottom: 12 },
-  promoBtn: {
-    flex: 1,
+  mapHintPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    gap: 5,
+    backgroundColor: 'rgba(10,10,10,0.82)',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    flexShrink: 1,
+  },
+  mapHint: { color: G.textPrimary, fontWeight: '700', fontSize: 11 },
+  mapLocateIcon: {
+    backgroundColor: 'rgba(10,10,10,0.85)',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(201,168,76,0.35)',
+  },
+  mapBottomBar: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  mapSelectPillWrap: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(10,10,10,0.85)',
+    borderRadius: 999,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  mapSelectChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+  },
+  mapSelectChipActive: { backgroundColor: G.accent },
+  mapSelectChipText: { color: G.textPrimary, fontWeight: '800', fontSize: 12 },
+  mapSelectChipTextActive: { color: G.textOnAccent },
+  mapLoading: {
+    backgroundColor: 'rgba(10,10,10,0.85)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  mapLoadingText: { marginLeft: 6, color: G.textPrimary, fontWeight: '700', fontSize: 11 },
+
+  sheetWrap: { flex: 1 },
+  sheet: { flex: 1, paddingHorizontal: 12 },
+  sheetContent: { paddingTop: 10, paddingBottom: 14, gap: 8 },
+
+  // 1. Route card + inline metrics
+  addressCard: {
+    backgroundColor: G.glass2,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: G.border3,
-    backgroundColor: G.bg,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
   },
-  promoBtnText: { color: G.textPrimary, fontWeight: '800', flexShrink: 1 },
-  promoBtnApplied: {
-    borderColor: 'rgba(16,185,129,0.5)',
-    backgroundColor: 'rgba(16,185,129,0.08)',
+  routeTimelineWrap: { flexDirection: 'row', alignItems: 'stretch' },
+  routeDotCol: { width: 16, alignItems: 'center', paddingVertical: 11 },
+  routeDot: { width: 8, height: 8, borderRadius: 4 },
+  routeDotDrop: { backgroundColor: '#ef4444', borderRadius: 2 },
+  routeLine: { flex: 1, width: 1.5, backgroundColor: 'rgba(255,255,255,0.2)', marginVertical: 4 },
+  routeInputsCol: { flex: 1, marginLeft: 6 },
+  addressRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
+  addressText: { flex: 1, marginRight: 8, color: G.textPrimary, fontWeight: '600', fontSize: 13 },
+  addressDivider: { height: 1, backgroundColor: G.border2, marginVertical: 2 },
+  routeMetaStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: G.border2,
+    gap: 10,
   },
-  promoRemove: {
-    width: 44,
-    borderRadius: 12,
+  routeMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  routeMetaText: { color: G.textPrimary, fontWeight: '700', fontSize: 12 },
+  routeMetaDot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: '#555' },
+
+  // 2 & 3. Compact cards
+  card: {
+    backgroundColor: G.glass1,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.35)',
-    backgroundColor: 'rgba(239,68,68,0.1)',
+    borderColor: G.border2,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  cardRequired: {
+    borderColor: '#f59e0b',
+    backgroundColor: 'rgba(245,158,11,0.06)',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  cardLabel: { fontSize: 13, fontWeight: '800', color: G.textPrimary },
+  cardMiniLabel: { fontSize: 11, fontWeight: '700', color: G.textSecondary, textTransform: 'uppercase', letterSpacing: 0.4 },
+  cardSubHint: { fontSize: 11, fontWeight: '600', color: G.textSecondary },
+  cardInlineDivider: { height: 1, backgroundColor: G.border2, marginVertical: 10 },
+  requiredBadge: {
+    backgroundColor: 'rgba(245,158,11,0.16)',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(245,158,11,0.4)',
+  },
+  requiredBadgeText: { color: '#f59e0b', fontWeight: '800', fontSize: 10 },
+  tripTypeHint: { color: '#f59e0b', fontWeight: '700', fontSize: 11, marginTop: 6 },
+
+  segmentedRow: {
+    flexDirection: 'row',
+    backgroundColor: G.bg,
+    borderRadius: 10,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: G.border2,
+    gap: 3,
+  },
+  segBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  promoApply: {
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 12,
+  segBtnCompact: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segBtnActive: {
+    backgroundColor: G.glass3,
+    borderWidth: 1,
+    borderColor: G.borderAccent,
+  },
+  segText: { color: G.textSecondary, fontWeight: '700', fontSize: 12 },
+  segTextCompact: { color: G.textSecondary, fontWeight: '700', fontSize: 11 },
+  segTextActive: { color: G.accent },
+
+  hScrollRow: { paddingTop: 6, gap: 8 },
+  hChip: {
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: G.border2,
+    backgroundColor: G.bg,
+  },
+  hChipActive: { backgroundColor: G.glass3, borderColor: G.borderAccent },
+  hChipText: { color: G.textSecondary, fontWeight: '700', fontSize: 12 },
+  hChipTextActive: { color: G.accent },
+
+  chargesLink: { color: G.accent, fontSize: 11, fontWeight: '700' },
+  outstationNote: { color: '#9ca3af', fontSize: 11, marginTop: 6 },
+
+  hoursCompactRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  hoursStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: G.bg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: G.border3,
+    padding: 3,
+    gap: 6,
+  },
+  hoursBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
     backgroundColor: G.glass3,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  promoApplyText: { color: G.textPrimary, fontWeight: '900' },
-  promoInfoCard: {
-    backgroundColor: 'rgba(16,185,129,0.1)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(16,185,129,0.3)',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
+  hoursStepperVal: { color: G.textPrimary, fontWeight: '800', fontSize: 13, minWidth: 42, textAlign: 'center' },
+  hoursHintText: { marginTop: 2, color: G.textSecondary, fontWeight: '600', fontSize: 11 },
+  hoursInputRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
+  hoursInput: {
+    color: G.textPrimary,
+    fontWeight: '900',
+    fontSize: 16,
+    textAlign: 'center',
+    minWidth: 28,
+    paddingVertical: 0,
+    borderBottomWidth: 1.5,
+    borderBottomColor: G.accent,
   },
-  promoInfoRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  promoInfoText: { color: '#10b981', fontWeight: '800', fontSize: 13, flexShrink: 1 },
-  promoInfoSub: { color: '#A3A3A3', fontSize: 11, marginTop: 4, lineHeight: 15 },
-  walletToggleRow: {
+  hoursInputSuffix: { color: G.textSecondary, fontWeight: '700', fontSize: 12, marginLeft: 2 },
+
+  twoColRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  twoColItem: { flex: 1 },
+  scheduleSummaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(201,168,76,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(201,168,76,0.35)',
+  },
+  scheduleSummaryText: { flex: 1, color: G.textPrimary, fontWeight: '700', fontSize: 12 },
+  scheduleChangeLink: { color: G.accent, fontWeight: '800', fontSize: 11 },
+
+  // 4. Grouped options / promo / wallet card
+  groupedCard: {
+    backgroundColor: G.glass1,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: G.border2,
+    overflow: 'hidden',
+  },
+  listRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: G.border3,
-    backgroundColor: G.bg,
-    marginTop: 8,
-    marginBottom: 12,
     gap: 10,
   },
-  walletToggleRowActive: {
-    borderColor: 'rgba(16,185,129,0.45)',
-    backgroundColor: 'rgba(16,185,129,0.06)',
-  },
-  walletIconBox: {
+  listRowMainTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rowDivider: { height: 1, backgroundColor: G.border2, marginLeft: 56 },
+  rowIconBox: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: 'rgba(201,168,76,0.12)',
+    backgroundColor: 'rgba(201,168,76,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  walletToggleTitle: { color: G.textPrimary, fontWeight: '700', fontSize: 13 },
-  walletToggleSub: { color: '#8A8A8A', fontSize: 11, marginTop: 1 },
+  rowIconBoxGold: { backgroundColor: 'rgba(201,168,76,0.2)' },
+  rowIconBoxGreen: { backgroundColor: 'rgba(16,185,129,0.16)' },
+  rowTextCol: { flex: 1 },
+  rowTitle: { color: G.textPrimary, fontWeight: '700', fontSize: 13 },
+  rowSub: { color: '#8A8A8A', fontSize: 11, marginTop: 1 },
+  freePill: {
+    color: G.accent,
+    backgroundColor: 'rgba(201,168,76,0.16)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    fontSize: 10,
+    fontWeight: '800',
+    overflow: 'hidden',
+  },
   walletAppliedPill: {
     color: '#10b981',
     backgroundColor: 'rgba(16,185,129,0.14)',
@@ -2351,58 +2466,122 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     overflow: 'hidden',
   },
-  checkboxActiveGreen: {
-    backgroundColor: '#10b981',
-    borderColor: '#10b981',
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 14,
-    backgroundColor: G.glass1,
-    borderRadius: 14,
+  inlineRemoveBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239,68,68,0.12)',
     borderWidth: 1,
-    borderColor: G.border2,
-    marginTop: 12,
-    marginBottom: 12,
+    borderColor: 'rgba(239,68,68,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  toggleRowActive: {
+  inlineApplyBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: G.glass3,
+    borderWidth: 1,
     borderColor: G.borderAccent,
-    backgroundColor: G.glass2,
   },
-  toggleTextCol: {
-    flex: 1,
-    marginRight: 10,
-  },
-  toggleMainText: {
-    color: G.textPrimary,
-    fontWeight: '800',
-    fontSize: 15,
-  },
-  toggleSubText: {
-    color: G.textSecondary,
-    fontSize: 12,
-    marginTop: 2,
-  },
+  inlineApplyText: { color: G.accent, fontWeight: '800', fontSize: 11 },
   checkboxContainer: {
-    width: 24,
-    height: 24,
+    width: 22,
+    height: 22,
     borderRadius: 6,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: G.border3,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: G.bg,
   },
-  checkboxActive: {
-    backgroundColor: G.glass3,
-    borderColor: G.textPrimary,
-  },
+  checkboxActive: { backgroundColor: G.accent, borderColor: G.accent },
+  checkboxActiveGreen: { backgroundColor: '#10b981', borderColor: '#10b981' },
 
+  // 5. Sticky Smart Footer
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+    backgroundColor: G.glass1,
+    borderTopWidth: 1,
+    borderTopColor: G.border2,
+  },
+  footerPriceCol: { minWidth: 96, maxWidth: 140 },
+  footerPriceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  footerPrice: { color: G.textPrimary, fontWeight: '900', fontSize: 22 },
+  footerStrikePrice: { color: '#777', fontSize: 12, fontWeight: '600', textDecorationLine: 'line-through' },
+  footerDetailsLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 1 },
+  footerDetailsLink: { color: G.accent, fontSize: 11, fontWeight: '700' },
+  footerCashbackHint: { color: '#10b981', fontSize: 10, fontWeight: '700', marginTop: 1 },
+  cta: {
+    flex: 1,
+    backgroundColor: G.accent,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scheduleCta: {
+    marginTop: 12,
+    backgroundColor: G.accent,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paymentWrap: { marginTop: -10, marginBottom: -4 },
+  ctaDisabled: { opacity: 0.45 },
+  ctaText: { color: G.textOnAccent, fontWeight: '900', fontSize: 15 },
+
+  // Fare Breakdown Modal
+  fareModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-end',
+  },
+  fareModalSheet: {
+    backgroundColor: G.bg,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1,
+    borderColor: G.border3,
+    paddingBottom: 24,
+    paddingTop: 8,
+  },
+  fareModalHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  fareModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: G.border2,
+  },
+  fareModalTitle: { color: G.textPrimary, fontWeight: '800', fontSize: 16 },
+  fareBreakdownPro: { paddingHorizontal: 16, paddingTop: 12 },
+  fareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 5 },
+  fareRowTotal: { paddingTop: 12, marginTop: 8, borderTopWidth: 1.5, borderTopColor: 'rgba(255,255,255,0.25)' },
+  fareLabel: { color: G.textSecondary, fontWeight: '600', fontSize: 13 },
+  fareValue: { color: G.textPrimary, fontWeight: '700', fontSize: 13 },
+  fareTotalLabel: { color: G.textPrimary, fontWeight: '800', fontSize: 15 },
+  fareTotalValue: { color: G.accent, fontWeight: '900', fontSize: 19 },
+
+  // Schedule modal
   scheduleOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 18,
@@ -2415,11 +2594,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: G.border3,
   },
-  scheduleHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
+  scheduleHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   scheduleTitle: { fontSize: 16, fontWeight: '900', color: G.textPrimary },
   scheduleClose: {
     width: 34,
@@ -2431,12 +2606,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: G.border3,
   },
-  schedulePickupTime: {
-    marginTop: 10,
-    color: G.textSecondary,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
+  schedulePickupTime: { marginTop: 10, color: G.textSecondary, fontWeight: '800', textAlign: 'center' },
   schedulePickerWrap: {
     marginTop: 10,
     alignItems: 'center',
@@ -2467,114 +2637,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: G.border3,
   },
-  scheduleAndroidBtnText: {
-    color: G.textPrimary,
-    fontWeight: '900',
-  },
-  scheduleError: {
-    marginTop: 10,
-    textAlign: 'center',
-    color: '#FF4444',
-    fontWeight: '800',
-  },
-
-  hoursRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-    marginBottom: 10,
-    backgroundColor: G.bg,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: G.border3,
-    padding: 10,
-  },
-  hoursBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: G.glass3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hoursBtnText: { color: G.textPrimary, fontWeight: '900', fontSize: 18 },
-  hoursValue: { flex: 1, alignItems: 'center' },
-  hoursValueText: { color: G.textPrimary, fontWeight: '900', fontSize: 16 },
-  hoursHintText: { marginTop: 2, color: G.textSecondary, fontWeight: '700', fontSize: 12 },
-  hoursInputRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  hoursInput: {
-    color: G.textPrimary,
-    fontWeight: '900',
-    fontSize: 22,
-    textAlign: 'center',
-    minWidth: 48,
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-    borderBottomWidth: 1.5,
-    borderBottomColor: G.accent,
-  },
-  hoursInputSuffix: { color: G.textSecondary, fontWeight: '700', fontSize: 14 },
-
-  fareCardPro: {
-    backgroundColor: G.bg,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: G.border3,
-    marginTop: 12,
-    marginBottom: 10,
-    overflow: 'hidden',
-  },
-  fareHeaderPro: {
-    backgroundColor: G.glass3,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  fareHeaderLabel: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.7)',
-    fontWeight: '600',
-  },
-  fareHeaderTotal: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: G.textPrimary,
-    marginTop: 2,
-  },
-  fareHeaderBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(16,185,129,0.15)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    gap: 4,
-  },
-  fareHeaderBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#10b981',
-  },
-  fareBreakdownPro: {
-    padding: 16,
-  },
-  fareCard: {
-    backgroundColor: G.bg,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: G.border3,
-    padding: 12,
-    marginBottom: 10,
-  },
-  fareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 5 },
-  fareRowTotal: { paddingTop: 12, marginTop: 8, borderTopWidth: 1.5, borderTopColor: 'rgba(255,255,255,0.3)' },
-  fareLabel: { color: G.textSecondary, fontWeight: '600', fontSize: 13 },
-  fareValue: { color: G.textPrimary, fontWeight: '700', fontSize: 13 },
-  fareTotalLabel: { color: G.textPrimary, fontWeight: '800', fontSize: 15 },
-  fareTotalValue: { color: G.accent, fontWeight: '900', fontSize: 18 },
+  scheduleAndroidBtnText: { color: G.textPrimary, fontWeight: '900' },
+  scheduleError: { marginTop: 10, textAlign: 'center', color: '#FF4444', fontWeight: '800' },
 });
 
 export default RideConfirmScreen;

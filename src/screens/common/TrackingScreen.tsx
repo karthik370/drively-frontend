@@ -14,6 +14,7 @@ import {
   Share,
   ScrollView,
   Dimensions,
+  Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -36,6 +37,7 @@ import {
   updateBookingCustomerRating,
   updateBookingStatus,
   updateBookingFare,
+  updateBookingPayment,
   addChatMessage,
 } from '../../redux/slices/bookingSlice';
 import {
@@ -61,7 +63,7 @@ import {
 import { formatMaskedPhone } from '../../utils/phoneMask';
 import socketService from '../../services/socketService';
 import { decodePolyline } from '../../utils/decodePolyline';
-import DriverMarker, { CAR_IMAGE } from '../../components/maps/DriverMarker';
+import DriverMarker, { NearbyDriverMarker } from '../../components/maps/DriverMarker';
 import LocationMarker from '../../components/maps/LocationMarker';
 import RoutePolyline from '../../components/maps/RoutePolyline';
 import DriverArrivingCard from '../../components/customer/DriverArrivingCard';
@@ -125,7 +127,15 @@ const TrackingScreen = ({ navigation, route }: any) => {
   const [isRatingSubmitting, setIsRatingSubmitting] = React.useState(false);
   const [completedSyncDone, setCompletedSyncDone] = React.useState(true);
   const [paymentProcessing, setPaymentProcessing] = React.useState(false);
-  const [paymentDone, setPaymentDone] = React.useState(false);
+  const [paymentDone, setPaymentDone] = React.useState(
+    () => String((booking as any)?.paymentStatus || '').toUpperCase() === 'PAID'
+  );
+  const isPaymentPaid = paymentDone || String((booking as any)?.paymentStatus || '').toUpperCase() === 'PAID';
+  const currentPaymentMethod = String((booking as any)?.paymentMethod || 'CASH').toUpperCase();
+  const completedSyncedForIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    setPaymentDone(String((booking as any)?.paymentStatus || '').toUpperCase() === 'PAID');
+  }, [booking?.id, (booking as any)?.paymentStatus]);
   const [showQrModal, setShowQrModal] = React.useState(false);
   const [qrPayUrl, setQrPayUrl] = React.useState<string | null>(null);
   const [qrOrderId, setQrOrderId] = React.useState<string | null>(null);
@@ -202,6 +212,13 @@ const TrackingScreen = ({ navigation, route }: any) => {
         const status = await getBookingPaymentStatus(booking.id);
         if (status?.paymentStatus === 'PAID') {
           setPaymentDone(true);
+          dispatch(updateBookingPayment({
+            id: booking.id,
+            paymentStatus: 'PAID',
+            paymentMethod: status.paymentMethod,
+            paymentId: status.paymentId ?? null,
+            totalAmount: typeof status.amount === 'number' ? status.amount : undefined,
+          }));
           // Auto-close QR after short delay
           setTimeout(() => setShowQrModal(false), 2000);
         }
@@ -227,6 +244,13 @@ const TrackingScreen = ({ navigation, route }: any) => {
       if (data?.bookingId === booking?.id && data?.paymentStatus === 'PAID') {
         setPaymentDone(true);
         setShowQrModal(false);
+        dispatch(updateBookingPayment({
+          id: booking!.id,
+          paymentStatus: 'PAID',
+          paymentMethod: data?.paymentMethod,
+          paymentId: data?.paymentId ?? null,
+          totalAmount: typeof data?.amount === 'number' ? data.amount : undefined,
+        }));
       }
     };
     socket.on('payment_confirmed', onPaymentConfirmed);
@@ -310,6 +334,13 @@ const TrackingScreen = ({ navigation, route }: any) => {
         if (res?.paymentStatus === 'PAID' && mounted) {
           setPaymentDone(true);
           setShowQrModal(false);
+          dispatch(updateBookingPayment({
+            id: booking.id,
+            paymentStatus: 'PAID',
+            paymentMethod: res.paymentMethod,
+            paymentId: res.paymentId ?? null,
+            totalAmount: typeof res.amount === 'number' ? res.amount : undefined,
+          }));
           console.log('[PAYMENT-POLL] Detected PAID via REST fallback');
         }
       } catch {
@@ -950,28 +981,33 @@ const TrackingScreen = ({ navigation, route }: any) => {
   );
 
   useEffect(() => {
-    const bookingId = booking?.id;
+    const bId = booking?.id;
     const status = booking?.status;
-    if (!bookingId) return;
-    if (isDriverMode) {
-      setCompletedSyncDone(true);
-      return;
-    }
+    if (!bId) return;
     if (status !== BookingStatus.COMPLETED) {
+      completedSyncedForIdRef.current = null;
       setCompletedSyncDone(true);
       return;
     }
+    if (completedSyncedForIdRef.current === bId) {
+      setCompletedSyncDone(true);
+      return;
+    }
+    completedSyncedForIdRef.current = bId;
 
     setCompletedSyncDone(false);
     void (async () => {
       try {
-        const raw = await getBookingDetails(bookingId);
+        const raw = await getBookingDetails(bId);
+        if (raw) {
+          dispatch(setCurrentBooking(raw as any));
+        }
         const ratingRaw = (raw as any)?.customerRating;
         const ratingNum = typeof ratingRaw === 'number' ? ratingRaw : Number(ratingRaw);
         if (Number.isFinite(ratingNum) && ratingNum > 0) {
           dispatch(
             updateBookingCustomerRating({
-              id: bookingId,
+              id: bId,
               rating: Number(ratingNum),
               review: typeof (raw as any)?.customerReview === 'string' ? (raw as any).customerReview : null,
             })
@@ -1286,7 +1322,7 @@ const TrackingScreen = ({ navigation, route }: any) => {
 
   const initialRegion = useMemo(() => {
     const base = effectivePickupLocation ?? driverLocation ?? effectiveDropLocation;
-    if (!base) {
+    if (!base || !Number.isFinite(base.latitude) || !Number.isFinite(base.longitude)) {
       return {
         latitude: 12.9716,
         longitude: 77.5946,
@@ -1935,12 +1971,19 @@ const TrackingScreen = ({ navigation, route }: any) => {
 
   useEffect(() => {
     if (!canCustomerRateDriver) return;
+    // Wait until payment is completed before auto-prompting rating so reopening an
+    // unpaid completed trip shows the Payment Due hub cleanly first.
+    if (!isPaymentPaid || paymentProcessing) return;
     if (didPromptRatingRef.current) return;
-    didPromptRatingRef.current = true;
-    setRatingValue(5);
-    setRatingReview('');
-    setIsRatingModalVisible(true);
-  }, [canCustomerRateDriver]);
+    const timer = setTimeout(() => {
+      if (didPromptRatingRef.current) return;
+      didPromptRatingRef.current = true;
+      setRatingValue(5);
+      setRatingReview('');
+      setIsRatingModalVisible(true);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [canCustomerRateDriver, isPaymentPaid, paymentProcessing]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -1963,7 +2006,7 @@ const TrackingScreen = ({ navigation, route }: any) => {
           ref={(r) => {
             mapRef.current = r;
           }}
-          provider={PROVIDER_GOOGLE}
+          provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
           style={StyleSheet.absoluteFill}
           initialRegion={initialRegion}
           onPanDrag={handleMapPan}
@@ -2035,29 +2078,36 @@ const TrackingScreen = ({ navigation, route }: any) => {
               const lng = Number((d as any)?.location?.longitude);
               if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
               return (
-                <Marker
+                <NearbyDriverMarker
                   key={String((d as any)?.id)}
-                  coordinate={{ latitude: lat, longitude: lng }}
-                  tracksViewChanges={false}
-                  anchor={{ x: 0.5, y: 0.5 }}
-                  flat
+                  latitude={lat}
+                  longitude={lng}
+                  size={26}
                   zIndex={3}
-                  image={CAR_IMAGE}
-                  style={{ width: 22, height: 22 }}
                 />
               );
             })
             : null}
-          {/* Assigned driver marker: ONLY after ACCEPTED, not during SEARCHING */}
-          {driverLocation && bookingStatus && ['ACCEPTED','DRIVER_ARRIVING','ARRIVED','STARTED','IN_PROGRESS','COMPLETED'].includes(bookingStatus as string) ? (
-            <DriverMarker
-              latitude={driverLocation.latitude}
-              longitude={driverLocation.longitude}
-              heading={(driverLocation as any)?.heading}
-              routeCoordinates={decodedRoute}
-              onRemainingRoute={setRemainingRoute}
-            />
-          ) : null}
+          {/* Assigned driver marker: ONLY after ACCEPTED, not during SEARCHING.
+              In driver mode, fall back to live GPS (currentLocation) so the driver always sees their own car. */}
+          {(() => {
+            const activeDriverCoord = isDriverMode ? (currentLocation ?? driverLocation) : driverLocation;
+            if (!activeDriverCoord || !Number.isFinite(activeDriverCoord.latitude) || !Number.isFinite(activeDriverCoord.longitude)) {
+              return null;
+            }
+            if (!bookingStatus || !['ACCEPTED','DRIVER_ARRIVING','ARRIVED','STARTED','IN_PROGRESS','COMPLETED'].includes(bookingStatus as string)) {
+              return null;
+            }
+            return (
+              <DriverMarker
+                latitude={activeDriverCoord.latitude}
+                longitude={activeDriverCoord.longitude}
+                heading={(activeDriverCoord as any)?.heading}
+                routeCoordinates={decodedRoute}
+                onRemainingRoute={setRemainingRoute}
+              />
+            );
+          })()}
         </MapView>
 
         {/* Single map action button — fixed top-right in the map area */}
@@ -2699,50 +2749,67 @@ const TrackingScreen = ({ navigation, route }: any) => {
           </TouchableOpacity>
         ) : null}
 
-        {showFinalFare ? (
+        {showFinalFare ? (() => {
+          const customerPays = Number(booking?.totalAmount || 0);
+          const driverEarningsVal = Number((booking as any)?.driverEarnings || customerPays || 0);
+          const pb = (booking as any)?.pricingBreakdown;
+          const subsidyRaw = Number(pb?.platformSubsidy ?? pb?.discounts?.platformSubsidy ?? 0);
+          const computedSubsidy = subsidyRaw > 0
+            ? subsidyRaw
+            : Math.max(0, Math.round((driverEarningsVal - customerPays) * 100) / 100);
+          const methodLabel =
+            currentPaymentMethod === 'CASH' ? 'Cash'
+            : currentPaymentMethod === 'UPI' ? 'UPI'
+            : currentPaymentMethod === 'CARD' ? 'Card'
+            : currentPaymentMethod === 'WALLET' ? 'Wallet'
+            : currentPaymentMethod;
+          const paidStatusText =
+            isDriverMode
+              ? `Payment received via ${methodLabel} ✓`
+              : `Paid via ${methodLabel} ✓`;
+
+          return (
           <View style={styles.finalFareCard}>
-            <Text style={styles.finalFareTitle}>Trip Summary</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={styles.finalFareTitle}>Trip Summary</Text>
+              <View style={{
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+                borderRadius: 999,
+                backgroundColor: isPaymentPaid ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.18)',
+                borderWidth: 1,
+                borderColor: isPaymentPaid ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.45)',
+              }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: isPaymentPaid ? '#10b981' : '#f59e0b' }}>
+                  {isPaymentPaid ? `PAID • ${methodLabel.toUpperCase()}` : 'PAYMENT DUE'}
+                </Text>
+              </View>
+            </View>
 
             {/* Driver sees their full earnings; customer sees what they owe */}
             <Text style={styles.finalFareValue}>
-              ₹{isDriverMode
-                ? Number((booking as any)?.driverEarnings || booking?.totalAmount || 0).toFixed(0)
-                : Number(booking?.totalAmount || 0).toFixed(0)}
+              ₹{(isDriverMode ? driverEarningsVal : customerPays).toFixed(0)}
             </Text>
 
             {/* Subsidy badge — only visible to driver when platform subsidy > 0 */}
-            {(() => {
-              if (!isDriverMode) return null;
-              const pb = (booking as any)?.pricingBreakdown;
-              const subsidy = Number(pb?.platformSubsidy ?? pb?.discounts?.platformSubsidy ?? 0);
-              const earnings = Number((booking as any)?.driverEarnings || 0);
-              const customerPays = Number(booking?.totalAmount || 0);
-              const computedSubsidy = subsidy > 0 ? subsidy : Math.max(0, Math.round((earnings - customerPays) * 100) / 100);
-              if (computedSubsidy <= 0) return null;
-              return (
-                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#d1fae5', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginTop: 6, gap: 4 }}>
-                  <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '700' }}>💚 +₹{computedSubsidy.toFixed(0)} platform subsidy added to wallet</Text>
-                </View>
-              );
-            })()}
+            {isDriverMode && computedSubsidy > 0 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#d1fae5', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginTop: 6, gap: 4 }}>
+                <Text style={{ fontSize: 13, color: '#065f46', fontWeight: '700' }}>💚 +₹{computedSubsidy.toFixed(0)} platform subsidy added to wallet</Text>
+              </View>
+            ) : null}
 
             <Text style={styles.finalFareHint}>
-              {isDriverMode
-                ? (paymentDone || (booking as any)?.paymentStatus === 'PAID') ? 'Ride completed — payment received ✓' : 'Ride completed — collect payment'
-                : (booking as any)?.paymentMethod === 'CASH'
-                  ? (paymentDone || (booking as any)?.paymentStatus === 'PAID') ? 'Paid via QR ✓' : 'Pay driver in cash or scan QR'
-                  : (booking as any)?.paymentMethod === 'WALLET'
-                    ? (paymentDone || (booking as any)?.paymentStatus === 'PAID') ? 'Paid from wallet ✓' : 'Paying from wallet...'
-                    : (paymentDone || (booking as any)?.paymentStatus === 'PAID') ? 'Payment complete ✓' : `Pay via ${(booking as any)?.paymentMethod === 'UPI' ? 'UPI' : 'Card'}`
-              }
+              {isPaymentPaid
+                ? paidStatusText
+                : isDriverMode
+                  ? 'Ride completed — collect payment via Cash or UPI QR'
+                  : 'Choose any payment method below to complete your trip'}
             </Text>
 
-            {/* UPI/CARD: Pay button */}
-
-            {/* DRIVER: Show QR Code button for CASH trips */}
-            {isDriverMode && !paymentDone && (booking as any)?.paymentStatus !== 'PAID' ? (
+            {/* DRIVER: Show QR Code button for ANY unpaid completed trip */}
+            {isDriverMode && !isPaymentPaid ? (
               <TouchableOpacity
-                style={[styles.finalFareDone, { backgroundColor: '#10b981', marginBottom: 12 }]}
+                style={[styles.finalFareDone, { backgroundColor: '#10b981', marginBottom: 4 }]}
                 disabled={qrLoading}
                 onPress={async () => {
                   if (!booking?.id) return;
@@ -2751,14 +2818,18 @@ const TrackingScreen = ({ navigation, route }: any) => {
                     const order = await createBookingPaymentOrder(booking.id);
                     if (order.alreadyPaid) {
                       setPaymentDone(true);
+                      dispatch(updateBookingPayment({
+                        id: booking.id,
+                        paymentStatus: 'PAID',
+                        paymentMethod: (order as any).paymentMethod,
+                      }));
                       showAlert('Payment', 'Already paid!');
                       return;
                     }
-                    // Check if driver hasn't set up their UPI ID
                     if ((order as any).driverHasNoUpi || !order.upiQrLink) {
                       showAlert(
                         'UPI Not Set Up',
-                        'The driver has not configured their UPI ID yet. Please collect cash payment instead.',
+                        'You have not configured your UPI ID yet. Please collect cash payment instead.',
                       );
                       return;
                     }
@@ -2776,149 +2847,51 @@ const TrackingScreen = ({ navigation, route }: any) => {
                 {qrLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <Text style={styles.finalFareDoneText}>{paymentDone ? 'Payment Received ✓' : 'Show QR Code'}</Text>
+                  <Text style={styles.finalFareDoneText}>Show UPI QR Code</Text>
                 )}
               </TouchableOpacity>
             ) : null}
 
-            {/* DRIVER: Collect Cash button */}
-            {isDriverMode && !paymentDone && (booking as any)?.paymentStatus !== 'PAID' ? (
+            {/* DRIVER: Collect Cash button for ANY unpaid completed trip */}
+            {isDriverMode && !isPaymentPaid ? (
               <TouchableOpacity
-                style={[styles.finalFareDone, { backgroundColor: G.accent, marginBottom: 12 }]}
+                style={[styles.finalFareDone, { backgroundColor: G.accent, marginBottom: 8 }]}
+                disabled={paymentProcessing}
                 onPress={() => {
                   if (!booking?.id) return;
-                  const pb = (booking as any)?.pricingBreakdown;
-                  const subsidy = Number(pb?.platformSubsidy ?? pb?.discounts?.platformSubsidy ?? 0);
-                  const earnings = Number((booking as any)?.driverEarnings || 0);
-                  const customerPays = Number(booking?.totalAmount || 0);
-                  const computedSubsidy = subsidy > 0 ? subsidy : Math.max(0, Math.round((earnings - customerPays) * 100) / 100);
                   const cashAmount = customerPays.toFixed(0);
-
                   const subsidyMsg = computedSubsidy > 0
                     ? `\n\n💚 Platform will add ₹${computedSubsidy.toFixed(0)} to your wallet (discount subsidy).`
                     : '';
 
                   showAlert(
                     'Collect Cash',
-                    `Collect ₹${cashAmount} cash from the customer.${subsidyMsg}`,
+                    `Confirm you received ₹${cashAmount} cash from the customer.${subsidyMsg}`,
                     [
                       { text: 'No', style: 'cancel' },
                       {
                         text: 'Yes, Collected',
                         onPress: async () => {
+                          setPaymentProcessing(true);
                           try {
                             const result = await collectCashPayment(booking.id);
+                            setPaymentDone(true);
+                            dispatch(updateBookingPayment({
+                              id: booking.id,
+                              paymentStatus: 'PAID',
+                              paymentMethod: result?.paymentMethod || 'CASH',
+                              paymentId: result?.paymentId ?? null,
+                            }));
                             if (result.alreadyPaid) {
-                              setPaymentDone(true);
                               showAlert('Payment', 'Already marked as paid!');
                               return;
                             }
-                            setPaymentDone(true);
                             const successMsg = computedSubsidy > 0
                               ? `₹${cashAmount} cash collected! ₹${computedSubsidy.toFixed(0)} platform subsidy added to your wallet.`
                               : `₹${cashAmount} cash payment recorded successfully!`;
                             showAlert('Cash Collected ✅', successMsg);
                           } catch (e: any) {
                             showAlert('Error', e?.message || 'Could not record cash payment');
-                          }
-                        },
-                      },
-                    ]
-                  );
-                }}
-              >
-                <Text style={styles.finalFareDoneText}>💵 Collect Cash</Text>
-              </TouchableOpacity>
-            ) : null}
-
-            {/* DRIVER: Payment received indicator */}
-            {isDriverMode && (paymentDone || (booking as any)?.paymentStatus === 'PAID') ? (
-              <View style={[styles.finalFareDone, { backgroundColor: '#059669', marginBottom: 12, opacity: 1 }]}>
-                {(() => {
-                  const pb = (booking as any)?.pricingBreakdown;
-                  const subsidy = Number(pb?.platformSubsidy ?? pb?.discounts?.platformSubsidy ?? 0);
-                  const earnings = Number((booking as any)?.driverEarnings || 0);
-                  const customerPays = Number(booking?.totalAmount || 0);
-                  const computedSubsidy = subsidy > 0 ? subsidy : Math.max(0, Math.round((earnings - customerPays) * 100) / 100);
-                  if (computedSubsidy > 0 && (booking as any)?.paymentMethod === 'CASH') {
-                    return (
-                      <Text style={styles.finalFareDoneText}>
-                        💰 ₹{customerPays.toFixed(0)} cash + ₹{computedSubsidy.toFixed(0)} wallet = ₹{earnings.toFixed(0)} earned
-                      </Text>
-                    );
-                  }
-                  return <Text style={styles.finalFareDoneText}>💰 Payment Received</Text>;
-                })()}
-              </View>
-            ) : null}
-
-            {!isDriverMode && ((booking as any)?.paymentMethod === 'UPI' || (booking as any)?.paymentMethod === 'CARD') && !paymentDone && (booking as any)?.paymentStatus !== 'PAID' ? (
-              <TouchableOpacity
-                style={[styles.finalFareDone, { backgroundColor: '#7c3aed', marginBottom: 8 }]}
-                disabled={paymentProcessing}
-                onPress={async () => {
-                  if (!booking?.id) return;
-                  setPaymentProcessing(true);
-                  try {
-                    const order = await createBookingPaymentOrder(booking.id);
-                    if (order.alreadyPaid) {
-                      setPaymentDone(true);
-                      showAlert('Payment', 'Already paid!');
-                      return;
-                    }
-                    // Use Cashfree in-app SDK — NOT browser Linking (which crashes)
-                    const { openCashfreeCheckout } = await import('../../services/cashfreeService');
-                    const result = await openCashfreeCheckout({
-                      orderId: order.orderId ?? '',
-                      paymentSessionId: order.paymentSessionId ?? '',
-                    });
-                    // Verify with backend after SDK confirms
-                    await verifyBookingPayment({ bookingId: booking.id, cf_order_id: result.orderId });
-                    setPaymentDone(true);
-                    showAlert('Payment Successful ✅', 'Your payment has been confirmed!');
-                  } catch (e: any) {
-                    const msg = e?.message || '';
-                    if (msg.toLowerCase().includes('cancel')) {
-                      showAlert('Payment Cancelled', 'Payment was not completed. Please try again.');
-                    } else {
-                      showAlert('Payment Failed', msg || 'Could not complete payment. Try wallet below.');
-                    }
-                  } finally {
-                    setPaymentProcessing(false);
-                  }
-                }}
-              >
-                {paymentProcessing ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text style={styles.finalFareDoneText}>Pay ₹{Number(booking?.totalAmount || 0).toFixed(0)} via {(booking as any)?.paymentMethod === 'CARD' ? 'Card' : 'UPI'}</Text>
-                )}
-              </TouchableOpacity>
-            ) : null}
-
-            {/* Wallet fallback for UPI/CARD — in case SDK fails or user prefers wallet */}
-            {!isDriverMode && !paymentDone && (booking as any)?.paymentStatus !== 'PAID' &&
-              ((booking as any)?.paymentMethod === 'UPI' || (booking as any)?.paymentMethod === 'CARD') ? (
-              <TouchableOpacity
-                style={[styles.finalFareDone, { backgroundColor: 'transparent', borderWidth: 1, borderColor: G.accent, marginBottom: 12 }]}
-                disabled={paymentProcessing}
-                onPress={() => {
-                  if (!booking?.id) return;
-                  showAlert(
-                    'Pay from Wallet?',
-                    `Switch to wallet payment ₹${Number(booking?.totalAmount || 0).toFixed(0)} for this ride?`,
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Pay from Wallet',
-                        onPress: async () => {
-                          setPaymentProcessing(true);
-                          try {
-                            const result = await payBookingWithWallet(booking.id);
-                            setPaymentDone(true);
-                            showAlert('Payment Successful ✅', result.alreadyPaid ? 'Already paid!' : `Paid ₹${Number(booking?.totalAmount || 0).toFixed(0)} from wallet!`);
-                          } catch (e: any) {
-                            showAlert('Wallet Failed', e?.message || 'Insufficient balance. Please top up your wallet.');
                           } finally {
                             setPaymentProcessing(false);
                           }
@@ -2928,54 +2901,181 @@ const TrackingScreen = ({ navigation, route }: any) => {
                   );
                 }}
               >
-                <Text style={[styles.finalFareDoneText, { color: G.accent }]}>💳 Pay from Wallet instead</Text>
-              </TouchableOpacity>
-            ) : null}
-
-            {/* WALLET: Auto-pay button */}
-            {!isDriverMode && (booking as any)?.paymentMethod === 'WALLET' && !paymentDone && (booking as any)?.paymentStatus !== 'PAID' ? (
-              <TouchableOpacity
-                style={[styles.finalFareDone, { backgroundColor: G.accent, marginBottom: 12 }]}
-                disabled={paymentProcessing}
-                onPress={async () => {
-                  if (!booking?.id) return;
-                  setPaymentProcessing(true);
-                  try {
-                    const result = await payBookingWithWallet(booking.id);
-                    if (result.alreadyPaid) {
-                      setPaymentDone(true);
-                      showAlert('Payment', 'Already paid!');
-                    } else {
-                      setPaymentDone(true);
-                      showAlert('Payment', `Paid from wallet! Remaining balance: ₹${result.balance?.toFixed(0) ?? '—'}`);
-                    }
-                  } catch (e: any) {
-                    showAlert('Payment Failed', e?.message || 'Could not pay from wallet');
-                  } finally {
-                    setPaymentProcessing(false);
-                  }
-                }}
-              >
                 {paymentProcessing ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <Text style={styles.finalFareDoneText}>Pay ₹{Number(booking?.totalAmount || 0).toFixed(0)} from Wallet</Text>
+                  <Text style={styles.finalFareDoneText}>💵 Collect Cash (₹{customerPays.toFixed(0)})</Text>
                 )}
               </TouchableOpacity>
             ) : null}
 
+            {/* DRIVER: Payment received indicator */}
+            {isDriverMode && isPaymentPaid ? (
+              <View style={[styles.finalFareDone, { backgroundColor: '#059669', marginBottom: 8, opacity: 1 }]}>
+                {computedSubsidy > 0 && currentPaymentMethod === 'CASH' ? (
+                  <Text style={styles.finalFareDoneText}>
+                    💰 ₹{customerPays.toFixed(0)} cash + ₹{computedSubsidy.toFixed(0)} wallet = ₹{driverEarningsVal.toFixed(0)} earned
+                  </Text>
+                ) : (
+                  <Text style={styles.finalFareDoneText}>💰 Received via {methodLabel} ✓</Text>
+                )}
+              </View>
+            ) : null}
+
+            {/* CUSTOMER: ANY-METHOD PAYMENT HUB — available even if originally booked CASH */}
+            {!isDriverMode && !isPaymentPaid ? (
+              <View style={{ marginTop: 4, gap: 8 }}>
+                {/* Primary Online Checkout (UPI / Card via Cashfree SDK) */}
+                <TouchableOpacity
+                  style={[styles.finalFareDone, { backgroundColor: '#7c3aed', marginTop: 8 }]}
+                  disabled={paymentProcessing}
+                  onPress={async () => {
+                    if (!booking?.id) return;
+                    setPaymentProcessing(true);
+                    try {
+                      const order = await createBookingPaymentOrder(booking.id);
+                      if (order.alreadyPaid) {
+                        setPaymentDone(true);
+                        dispatch(updateBookingPayment({
+                          id: booking.id,
+                          paymentStatus: 'PAID',
+                          paymentMethod: (order as any).paymentMethod,
+                        }));
+                        showAlert('Payment', 'Already paid!');
+                        return;
+                      }
+                      const { openCashfreeCheckout } = await import('../../services/cashfreeService');
+                      const result = await openCashfreeCheckout({
+                        orderId: order.orderId ?? '',
+                        paymentSessionId: order.paymentSessionId ?? '',
+                      });
+                      const verified = await verifyBookingPayment({ bookingId: booking.id, cf_order_id: result.orderId });
+                      const finalMethod = verified?.paymentMethod || 'UPI';
+                      setPaymentDone(true);
+                      dispatch(updateBookingPayment({
+                        id: booking.id,
+                        paymentStatus: 'PAID',
+                        paymentMethod: finalMethod,
+                        paymentId: verified?.paymentId ?? null,
+                      }));
+                      showAlert(
+                        'Payment Successful ✅',
+                        `Paid ₹${customerPays.toFixed(0)} via ${finalMethod === 'CARD' ? 'Card' : 'UPI'}!`,
+                      );
+                    } catch (e: any) {
+                      const msg = e?.message || '';
+                      if (msg.toLowerCase().includes('cancel')) {
+                        showAlert('Payment Cancelled', 'Payment was not completed. You can retry UPI/Card, pay from Wallet, or pay Cash.');
+                      } else {
+                        showAlert('Payment Failed', msg || 'Could not complete payment. Try Wallet or Cash.');
+                      }
+                    } finally {
+                      setPaymentProcessing(false);
+                    }
+                  }}
+                >
+                  {paymentProcessing ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={styles.finalFareDoneText}>
+                      Pay ₹{customerPays.toFixed(0)} via UPI / Card
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                {/* Pay from Wallet — works regardless of originally selected method */}
+                <TouchableOpacity
+                  style={[
+                    styles.finalFareDone,
+                    currentPaymentMethod === 'WALLET'
+                      ? { backgroundColor: G.accent, marginTop: 0 }
+                      : { backgroundColor: 'transparent', borderWidth: 1, borderColor: G.accent, marginTop: 0 },
+                  ]}
+                  disabled={paymentProcessing}
+                  onPress={() => {
+                    if (!booking?.id) return;
+                    showAlert(
+                      'Pay from Wallet?',
+                      `Pay ₹${customerPays.toFixed(0)} from your DriveGaadi wallet for this ride?`,
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Pay from Wallet',
+                          onPress: async () => {
+                            setPaymentProcessing(true);
+                            try {
+                              const result = await payBookingWithWallet(booking.id);
+                              setPaymentDone(true);
+                              dispatch(updateBookingPayment({
+                                id: booking.id,
+                                paymentStatus: 'PAID',
+                                paymentMethod: result?.paymentMethod || 'WALLET',
+                                paymentId: result?.paymentId ?? null,
+                              }));
+                              if (result.alreadyPaid) {
+                                showAlert('Payment', 'Already paid!');
+                              } else {
+                                showAlert(
+                                  'Payment Successful ✅',
+                                  `Paid ₹${customerPays.toFixed(0)} from wallet! Remaining balance: ₹${result.balance?.toFixed(0) ?? '—'}`,
+                                );
+                              }
+                            } catch (e: any) {
+                              showAlert('Wallet Payment Failed', e?.message || 'Insufficient wallet balance. Try UPI / Card or Cash.');
+                            } finally {
+                              setPaymentProcessing(false);
+                            }
+                          },
+                        },
+                      ]
+                    );
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.finalFareDoneText,
+                      currentPaymentMethod === 'WALLET' ? {} : { color: G.accent },
+                    ]}
+                  >
+                    💳 Pay ₹{customerPays.toFixed(0)} from Wallet
+                  </Text>
+                </TouchableOpacity>
+
+                {/* Paying by Cash option hint */}
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  backgroundColor: 'rgba(255,255,255,0.05)',
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  marginTop: 2,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.1)',
+                }}>
+                  <Icon name="cash" size={18} color="#10b981" />
+                  <Text style={{ flex: 1, fontSize: 12, color: G.textSecondary, lineHeight: 17 }}>
+                    Paying cash? Hand ₹{customerPays.toFixed(0)} to your driver — once confirmed, your receipt updates instantly.
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
             {/* Payment confirmed banner — shown to both driver and customer */}
-            {(paymentDone || (booking as any)?.paymentStatus === 'PAID') ? (
+            {isPaymentPaid ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
                 backgroundColor: 'rgba(5,150,105,0.12)', borderRadius: 12, paddingVertical: 10,
-                paddingHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: 'rgba(5,150,105,0.3)' }}>
+                paddingHorizontal: 16, marginTop: 8, marginBottom: 4, borderWidth: 1, borderColor: 'rgba(5,150,105,0.3)' }}>
                 <Icon name="check-circle" size={18} color="#059669" />
-                <Text style={{ fontSize: 14, fontWeight: '700', color: '#059669' }}>Payment Successful ✓</Text>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: '#059669' }}>
+                  Payment Confirmed ({methodLabel}) ✓
+                </Text>
               </View>
             ) : null}
 
             <TouchableOpacity
-              style={[styles.finalFareDone, { backgroundColor: G.glass3, marginBottom: 12 }]}
+              style={[styles.finalFareDone, { backgroundColor: G.glass3, marginTop: 10 }]}
               onPress={() => {
                 if (booking) {
                   navigation.navigate('RideReceipt', { booking });
@@ -2986,16 +3086,12 @@ const TrackingScreen = ({ navigation, route }: any) => {
             </TouchableOpacity>
 
             {/* Done button — gated for BOTH driver and customer until payment is confirmed */}
-            {/* For CASH: driver must press 'Collect Cash' first, which fires payment_confirmed */}
-            {/* For non-CASH: customer must complete online payment via Cashfree/UPI */}
             <TouchableOpacity
               style={[
                 styles.finalFareDone,
-                !paymentDone && (booking as any)?.paymentStatus !== 'PAID'
-                  ? { opacity: 0.4 }
-                  : {},
+                !isPaymentPaid ? { opacity: 0.45 } : {},
               ]}
-              disabled={!paymentDone && (booking as any)?.paymentStatus !== 'PAID'}
+              disabled={!isPaymentPaid}
               onPress={() => {
                 dispatch(clearCurrentBooking());
                 dispatch(clearLocations());
@@ -3004,19 +3100,16 @@ const TrackingScreen = ({ navigation, route }: any) => {
               }}
             >
               <Text style={styles.finalFareDoneText}>
-                {!paymentDone && (booking as any)?.paymentStatus !== 'PAID'
+                {!isPaymentPaid
                   ? isDriverMode
-                    ? (booking as any)?.paymentMethod === 'CASH'
-                      ? 'Collect payment to continue'
-                      : 'Waiting for payment...'
-                    : (booking as any)?.paymentMethod === 'CASH'
-                      ? 'Driver will collect payment'
-                      : 'Complete payment to continue'
+                    ? 'Collect payment to continue'
+                    : 'Complete payment to continue'
                   : 'Done'}
               </Text>
             </TouchableOpacity>
           </View>
-        ) : null}
+          );
+        })() : null}
 
         {showLiveFare ? (
           <View style={styles.liveFareCard}>
@@ -3249,7 +3342,7 @@ const TrackingScreen = ({ navigation, route }: any) => {
               </View>
             )}
 
-            {paymentDone || (booking as any)?.paymentStatus === 'PAID' ? (
+            {isPaymentPaid ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, backgroundColor: '#ecfdf5', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 }}>
                 <Icon name="check-circle" size={20} color="#059669" />
                 <Text style={{ fontSize: 15, fontWeight: '700', color: '#059669', marginLeft: 6 }}>Payment Received!</Text>
@@ -3262,10 +3355,10 @@ const TrackingScreen = ({ navigation, route }: any) => {
             )}
 
             <TouchableOpacity
-              style={{ marginTop: 20, backgroundColor: paymentDone ? '#059669' : '#222', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 40 }}
+              style={{ marginTop: 20, backgroundColor: isPaymentPaid ? '#059669' : '#222', borderRadius: 14, paddingVertical: 14, paddingHorizontal: 40 }}
               onPress={() => setShowQrModal(false)}
             >
-              <Text style={{ color: '#fff', fontSize: 15, fontWeight: '700' }}>{paymentDone ? 'Done' : 'Close'}</Text>
+              <Text style={{ color: '#fff', fontSize: 15, fontWeight: '700' }}>{isPaymentPaid ? 'Done' : 'Close'}</Text>
             </TouchableOpacity>
           </View>
         </View>

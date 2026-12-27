@@ -16,7 +16,7 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Image } from 'react-native';
+import { Image, Platform } from 'react-native';
 import { Marker } from 'react-native-maps';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -152,10 +152,19 @@ const DriverMarker = React.memo(
   }: DriverMarkerProps) => {
     const [displayCoord, setDisplayCoord] = useState<Coord>({ latitude, longitude });
     const [rotation, setRotation] = useState(0);
-    // tracksViewChanges=true initially so React Native captures the child image bitmap.
-    // Disabled after 600ms — image is static so it never needs re-capture.
-    // This gives consistent size on ALL devices without Android clipping issues.
+    // tracksViewChanges=true until the direct child <Image> finishes decoding (+350ms settle).
+    // IMPORTANT: Keep <Image> as the DIRECT child of <Marker> (no wrapping <View>), because
+    // react-native-maps' MapMarker.java only attaches hackToHandleDraweeLifecycle() to direct
+    // DraweeView children on Android. Wrapping it in <View> prevents icon recapture after load.
     const [tracksViewChanges, setTracksViewChanges] = useState(true);
+    const trackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const scheduleStopTracking = useCallback((delayMs: number) => {
+      if (trackTimerRef.current) clearTimeout(trackTimerRef.current);
+      trackTimerRef.current = setTimeout(() => {
+        setTracksViewChanges(false);
+        trackTimerRef.current = null;
+      }, delayMs);
+    }, []);
 
     // ── Persistent refs ──
     const prevCoordRef   = useRef<Coord>({ latitude, longitude });
@@ -182,10 +191,16 @@ const DriverMarker = React.memo(
       [],
     );
 
-    // Disable view-tracking after first capture (image is static — no re-render needed)
+    // Safety fallback so tracksViewChanges never stays true indefinitely if onLoadEnd is skipped
     useEffect(() => {
-      const t = setTimeout(() => setTracksViewChanges(false), 600);
-      return () => clearTimeout(t);
+      const t = setTimeout(() => setTracksViewChanges(false), 2500);
+      return () => {
+        clearTimeout(t);
+        if (trackTimerRef.current) {
+          clearTimeout(trackTimerRef.current);
+          trackTimerRef.current = null;
+        }
+      };
     }, []);
 
     // ── Main GPS update ──
@@ -269,19 +284,80 @@ const DriverMarker = React.memo(
     return (
       <Marker
         coordinate={displayCoord}
-        rotation={rotation}
+        // Android rotates the cached bitmap natively; iOS Apple Maps ignores `rotation`
+        // so we apply a CSS transform directly on the live UIImageView on iOS.
+        rotation={Platform.OS === 'android' ? rotation : 0}
         anchor={{ x: 0.5, y: 0.5 }}
+        centerOffset={{ x: 0, y: 0 }}
         flat
         tracksViewChanges={tracksViewChanges}
         zIndex={10}
         onPress={onPress}
       >
-        {/* Fixed dp size — same on all screens/densities/emulators */}
+        {/* MUST stay a direct child of Marker (no View wrapper) for Android Drawee lifecycle */}
         <Image
           source={CAR_IMAGE}
-          style={{ width: MARKER_SIZE_DP, height: MARKER_SIZE_DP }}
+          style={[
+            { width: MARKER_SIZE_DP, height: MARKER_SIZE_DP },
+            Platform.OS === 'ios' ? { transform: [{ rotate: `${rotation}deg` }] } : null,
+          ]}
           resizeMode="contain"
           fadeDuration={0}
+          onLoadEnd={() => scheduleStopTracking(350)}
+        />
+      </Marker>
+    );
+  },
+);
+
+export const NearbyDriverMarker = React.memo(
+  ({
+    latitude,
+    longitude,
+    size = 26,
+    zIndex = 3,
+  }: {
+    latitude: number;
+    longitude: number;
+    size?: number;
+    zIndex?: number;
+  }) => {
+    const [tracksViewChanges, setTracksViewChanges] = useState(true);
+    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      const fallback = setTimeout(() => setTracksViewChanges(false), 2500);
+      return () => {
+        clearTimeout(fallback);
+        if (timerRef.current) {
+          clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+      };
+    }, []);
+
+    return (
+      <Marker
+        coordinate={{ latitude, longitude }}
+        tracksViewChanges={tracksViewChanges}
+        anchor={{ x: 0.5, y: 0.5 }}
+        centerOffset={{ x: 0, y: 0 }}
+        flat
+        zIndex={zIndex}
+      >
+        {/* Direct child of Marker (no View wrapper) so Android captures after decode */}
+        <Image
+          source={CAR_IMAGE}
+          style={{ width: size, height: size }}
+          resizeMode="contain"
+          fadeDuration={0}
+          onLoadEnd={() => {
+            if (timerRef.current) clearTimeout(timerRef.current);
+            timerRef.current = setTimeout(() => {
+              setTracksViewChanges(false);
+              timerRef.current = null;
+            }, 350);
+          }}
         />
       </Marker>
     );

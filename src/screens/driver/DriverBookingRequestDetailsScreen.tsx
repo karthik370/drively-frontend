@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Image, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -270,7 +270,7 @@ const DriverBookingRequestDetailsScreen = ({ navigation, route }: any) => {
       <View style={styles.mapWrap}>
         <MapView
           ref={(r) => { mapRef.current = r; }}
-          provider={PROVIDER_GOOGLE}
+          provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
           style={StyleSheet.absoluteFill}
           initialRegion={initialRegion}
           onMapReady={() => {
@@ -305,6 +305,7 @@ const DriverBookingRequestDetailsScreen = ({ navigation, route }: any) => {
               coordinate={{ latitude: driverLocation.latitude, longitude: driverLocation.longitude }}
               tracksViewChanges={false}
               anchor={{ x: 0.5, y: 0.5 }}
+              centerOffset={{ x: 0, y: 0 }}
               zIndex={10}
               title="You"
               pinColor="#4285F4"

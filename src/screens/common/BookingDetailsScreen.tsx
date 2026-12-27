@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 
 import { getBookingDetails } from '../../services/api';
-import { useAppSelector } from '../../redux/store';
+import socketService from '../../services/socketService';
+import { useAppDispatch, useAppSelector } from '../../redux/store';
+import { setCurrentBooking } from '../../redux/slices/bookingSlice';
 import { showAlert } from '../../components/common/CustomAlert';
 import { G, glass, gText } from '../../constants/glassStyles';
 import { isAdminPhone } from '../../constants/adminConfig';
@@ -24,6 +27,7 @@ const statusColor = (s: string) => {
 
 /* ───────────── component ──────────────────────────── */
 const BookingDetailsScreen = ({ navigation, route }: any) => {
+  const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
   const effectiveBookingId = String(route?.params?.bookingId || '');
 
@@ -46,6 +50,36 @@ const BookingDetailsScreen = ({ navigation, route }: any) => {
   };
 
   useEffect(() => { void load(); }, [effectiveBookingId]);
+
+  // Refresh whenever returning to this screen (e.g. after completing payment)
+  useFocusEffect(
+    useCallback(() => {
+      if (effectiveBookingId) void load();
+    }, [effectiveBookingId])
+  );
+
+  // Live payment confirmation listener — updates method & status immediately
+  useEffect(() => {
+    const socket = (socketService as any)?.socket ?? (socketService as any)?.getSocket?.();
+    if (!socket || !effectiveBookingId) return;
+    const onPaymentConfirmed = (data: any) => {
+      if (String(data?.bookingId) !== String(effectiveBookingId)) return;
+      setBooking((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              paymentStatus: 'PAID',
+              paymentMethod: data?.paymentMethod || prev.paymentMethod,
+              paymentId: data?.paymentId ?? prev.paymentId,
+            }
+          : prev
+      );
+    };
+    socket.on('payment_confirmed', onPaymentConfirmed);
+    return () => {
+      socket.off('payment_confirmed', onPaymentConfirmed);
+    };
+  }, [effectiveBookingId]);
 
   /* derived data */
   const isViewingAsDriver = useMemo(() => {
@@ -379,12 +413,26 @@ const BookingDetailsScreen = ({ navigation, route }: any) => {
                     : 'credit-card-outline'
               }
               size={18}
-              color={G.success}
+              color={String(booking?.paymentStatus || '').toUpperCase() === 'PAID' ? G.success : G.warning}
             />
-            <Text style={gText.bodySm}>
+            <Text style={[gText.bodySm, String(booking?.paymentStatus || '').toUpperCase() === 'PAID' ? { color: G.success, fontWeight: '700' } : { color: G.warning, fontWeight: '700' }]}>
               {String(booking?.paymentMethod || 'CASH')} • {String(booking?.paymentStatus || 'PENDING')}
             </Text>
           </View>
+
+          {/* Complete payment CTA for unpaid completed bookings */}
+          {isCompleted && String(booking?.paymentStatus || '').toUpperCase() !== 'PAID' && !isViewingAsDriver ? (
+            <TouchableOpacity
+              style={[glass.buttonPrimary, { marginTop: 12, flexDirection: 'row', gap: 8 }]}
+              onPress={() => {
+                dispatch(setCurrentBooking(booking));
+                navigation.navigate('Tracking', { bookingId: String(booking.id) });
+              }}
+            >
+              <Icon name="credit-card-check-outline" size={18} color={G.textOnAccent} />
+              <Text style={gText.btnPrimary}>Pay Now ({fmt(totalAmount)})</Text>
+            </TouchableOpacity>
+          ) : null}
 
           {/* View receipt button */}
           {isCompleted ? (

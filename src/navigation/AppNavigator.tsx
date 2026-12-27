@@ -165,13 +165,21 @@ const AppNavigator = () => {
     ].includes(status);
   };
 
+  // Uber/Rapido recovery: keep user on Tracking/Payment screen until a COMPLETED trip is actually PAID
+  const needsPaymentRecovery = (raw: any) => {
+    if (!raw) return false;
+    const status = String(raw.status || '').toUpperCase();
+    const payStatus = String(raw.paymentStatus || '').toUpperCase();
+    return status === BookingStatus.COMPLETED && payStatus !== 'PAID';
+  };
+
   const hydrateActiveTrip = async () => {
     if (hydrateInFlightRef.current) return;
     hydrateInFlightRef.current = true;
     try {
       const raw = await getActiveBooking();
       if (!raw || !raw.id) {
-        if (booking?.id && isActiveTripStatus(booking.status)) {
+        if (booking?.id && (isActiveTripStatus(booking.status) || needsPaymentRecovery(booking))) {
           dispatch(clearCurrentBooking());
           dispatch(clearLocations());
           dispatch(clearRoute());
@@ -180,8 +188,8 @@ const AppNavigator = () => {
       }
 
       const status = (raw as any)?.status;
-      if (!isActiveTripStatus(status)) {
-        if (booking?.id && isActiveTripStatus(booking.status)) {
+      if (!isActiveTripStatus(status) && !needsPaymentRecovery(raw)) {
+        if (booking?.id && (isActiveTripStatus(booking.status) || needsPaymentRecovery(booking))) {
           dispatch(clearCurrentBooking());
           dispatch(clearLocations());
           dispatch(clearRoute());
@@ -232,7 +240,12 @@ const AppNavigator = () => {
           vehicleType: (raw as any)?.vehicleType as any,
           tripType: (raw as any)?.tripType as any,
           totalAmount: typeof (raw as any)?.totalAmount === 'number' ? (raw as any).totalAmount : Number((raw as any)?.totalAmount || 0),
+          discountAmount: Number((raw as any)?.discountAmount || 0),
+          driverEarnings: Number((raw as any)?.driverEarnings || 0),
+          pricingBreakdown: (raw as any)?.pricingBreakdown ?? null,
           paymentMethod: (raw as any)?.paymentMethod as any,
+          paymentStatus: (raw as any)?.paymentStatus ?? 'PENDING',
+          paymentId: (raw as any)?.paymentId ?? null,
           // Preserve all timestamps from the API (startedAt is critical for round-trip elapsed timer)
           startedAt: (raw as any)?.startedAt ?? null,
           acceptedAt: (raw as any)?.acceptedAt ?? null,

@@ -9,6 +9,7 @@ import {
   Animated,
   Dimensions,
   StatusBar,
+  Platform,
 } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -218,7 +219,7 @@ const SharedTripScreen: React.FC<SharedTripScreenProps> = ({ route, navigation }
         <MapView
           ref={mapRef}
           style={styles.map}
-          provider={PROVIDER_GOOGLE}
+          provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
           customMapStyle={darkMapStyle}
           initialRegion={{
             latitude: mapCenter.latitude,
@@ -233,22 +234,22 @@ const SharedTripScreen: React.FC<SharedTripScreenProps> = ({ route, navigation }
         >
           {/* Pickup Marker */}
           {pickupCoord && (
-            <Marker coordinate={pickupCoord} title="Pickup" anchor={{ x: 0.5, y: 0.5 }}>
-              <View style={[styles.markerDot, { backgroundColor: '#10b981' }]} />
+            <Marker coordinate={pickupCoord} title="Pickup" anchor={{ x: 0.5, y: 0.5 }} centerOffset={{ x: 0, y: 0 }}>
+              <View collapsable={false} style={[styles.markerDot, { backgroundColor: '#10b981' }]} />
             </Marker>
           )}
 
           {/* Drop Marker */}
           {dropCoord && (
-            <Marker coordinate={dropCoord} title="Drop-off" anchor={{ x: 0.5, y: 0.5 }}>
-              <View style={[styles.markerDot, { backgroundColor: '#ef4444' }]} />
+            <Marker coordinate={dropCoord} title="Drop-off" anchor={{ x: 0.5, y: 0.5 }} centerOffset={{ x: 0, y: 0 }}>
+              <View collapsable={false} style={[styles.markerDot, { backgroundColor: '#ef4444' }]} />
             </Marker>
           )}
 
           {/* Driver Marker */}
           {driverCoord && (
-            <Marker coordinate={driverCoord} title="Driver" anchor={{ x: 0.5, y: 0.5 }}>
-              <View style={styles.driverMarker}>
+            <Marker coordinate={driverCoord} title="Driver" anchor={{ x: 0.5, y: 0.5 }} centerOffset={{ x: 0, y: 0 }}>
+              <View collapsable={false} style={styles.driverMarker}>
                 <Icon name="car" size={18} color={G.textOnAccent} />
               </View>
             </Marker>

@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { Paths, File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { useAppSelector } from '../../redux/store';
-import { getInvoicePdfUrl } from '../../services/api';
+import { useFocusEffect } from '@react-navigation/native';
+import { useAppDispatch, useAppSelector } from '../../redux/store';
+import { setCurrentBooking } from '../../redux/slices/bookingSlice';
+import { getBookingDetails, getInvoicePdfUrl } from '../../services/api';
+import socketService from '../../services/socketService';
 import { showAlert } from '../../components/common/CustomAlert';
 import { G } from '../../constants/glassStyles';
 import * as SecureStore from 'expo-secure-store';
@@ -16,7 +19,55 @@ interface Props {
 }
 
 const RideReceiptScreen = ({ navigation, route }: Props) => {
-    const booking = route?.params?.booking;
+    const dispatch = useAppDispatch();
+    const initialBooking = route?.params?.booking;
+    const [booking, setBooking] = useState<any>(initialBooking);
+
+    // Sync immediately when navigated with a newer booking object
+    useEffect(() => {
+        if (route?.params?.booking) {
+            setBooking(route.params.booking);
+        }
+    }, [route?.params?.booking]);
+
+    // Always refresh authoritative paymentStatus & paymentMethod from server on focus
+    useFocusEffect(
+        useCallback(() => {
+            const id = booking?.id || initialBooking?.id;
+            if (!id) return;
+            let alive = true;
+            getBookingDetails(String(id))
+                .then((fresh) => {
+                    if (alive && fresh) setBooking(fresh);
+                })
+                .catch(() => {});
+            return () => { alive = false; };
+        }, [booking?.id, initialBooking?.id])
+    );
+
+    // Live socket update when payment finishes (works for BOTH customer & driver instantly)
+    useEffect(() => {
+        const socket = (socketService as any)?.socket ?? (socketService as any)?.getSocket?.();
+        if (!socket || !booking?.id) return;
+        const onPaymentConfirmed = (data: any) => {
+            if (String(data?.bookingId) !== String(booking.id)) return;
+            setBooking((prev: any) =>
+                prev
+                    ? {
+                          ...prev,
+                          paymentStatus: 'PAID',
+                          paymentMethod: data?.paymentMethod || prev.paymentMethod,
+                          paymentId: data?.paymentId ?? prev.paymentId,
+                      }
+                    : prev
+            );
+        };
+        socket.on('payment_confirmed', onPaymentConfirmed);
+        return () => {
+            socket.off('payment_confirmed', onPaymentConfirmed);
+        };
+    }, [booking?.id]);
+
     const breakdown = booking?.pricingBreakdown || booking?.breakdown || booking?.fareBreakdown || {};
     const discounts = breakdown?.discounts || {};
     const authedUserId = useAppSelector((s) => s.auth.user?.id ?? null);
@@ -434,6 +485,22 @@ const RideReceiptScreen = ({ navigation, route }: Props) => {
                     );
                 })()}
 
+
+                {/* ── COMPLETE PAYMENT (if customer opened an unpaid completed receipt) ── */}
+                {!isDriver && booking?.status === 'COMPLETED' && !isPaid && booking?.id && (
+                    <TouchableOpacity
+                        style={[styles.downloadBtn, { backgroundColor: G.accent, marginBottom: 12, borderColor: G.accent }]}
+                        onPress={() => {
+                            dispatch(setCurrentBooking(booking));
+                            navigation.navigate('Tracking', { bookingId: String(booking.id) });
+                        }}
+                    >
+                        <Icon name="credit-card-check-outline" size={20} color="#0A0A0A" />
+                        <Text style={[styles.downloadBtnText, { color: '#0A0A0A', fontWeight: '900' }]}>
+                            Complete Payment (₹{Math.round(total)})
+                        </Text>
+                    </TouchableOpacity>
+                )}
 
                 {/* ── DOWNLOAD PDF ─────────────────────────────────── */}
                 {booking?.status === 'COMPLETED' && booking?.id && (

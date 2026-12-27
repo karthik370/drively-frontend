@@ -77,6 +77,30 @@ const bookingSlice = createSlice({
         (state.currentBooking as any).pricingBreakdown = action.payload.pricingBreakdown;
       }
     },
+    updateBookingPayment: (
+      state,
+      action: PayloadAction<{
+        id: string;
+        paymentStatus: string;
+        paymentMethod?: string;
+        paymentId?: string | null;
+        totalAmount?: number;
+      }>
+    ) => {
+      if (!state.currentBooking) return;
+      if (state.currentBooking.id !== action.payload.id) return;
+
+      (state.currentBooking as any).paymentStatus = action.payload.paymentStatus;
+      if (action.payload.paymentMethod) {
+        state.currentBooking.paymentMethod = action.payload.paymentMethod as any;
+      }
+      if (action.payload.paymentId !== undefined) {
+        (state.currentBooking as any).paymentId = action.payload.paymentId;
+      }
+      if (typeof action.payload.totalAmount === 'number') {
+        state.currentBooking.totalAmount = action.payload.totalAmount;
+      }
+    },
     setDriverInfo: (state, action: PayloadAction<{ bookingId: string; driver: any }>) => {
       if (state.currentBooking && state.currentBooking.id === action.payload.bookingId) {
         (state.currentBooking as any).driver = action.payload.driver;
@@ -181,6 +205,7 @@ export const {
   updateBookingOtp,
   updateBookingCustomerRating,
   updateBookingFare,
+  updateBookingPayment,
   setDriverInfo,
   addBookingRequest,
   removeBookingRequest,
