@@ -33,7 +33,7 @@ const REFERRAL_CODE_STORE_KEY = 'pendingReferralCode';
 
 // Deep linking configuration for trip sharing + referral codes
 const linking = {
-  prefixes: ['drivegaadi://', 'https://dg.arkotech.net'],
+  prefixes: ['drivegaadi://', 'https://p1.drivegaadi.app', 'https://dg.arkotech.net'],
   config: {
     screens: {
       Main: {

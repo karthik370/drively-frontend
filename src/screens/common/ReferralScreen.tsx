@@ -10,10 +10,11 @@ import { useAppSelector } from '../../redux/store';
 import { UserType } from '../../types';
 import { showAlert } from '../../components/common/CustomAlert';
 import { G } from '../../constants/glassStyles';
+import { SOCKET_URL } from '../../constants/config';
 
-// ─── Deep-link base URL (used in share messages) ───────────────────────────
+// ─── Deep-link base URL (derived from active environment) ──────────────────
 const APP_PLAY_STORE = 'https://play.google.com/store/apps/details?id=com.drively.app';
-const DEEP_LINK_BASE = 'https://dg.arkotech.net/ref';  // e.g. opens drivegaadi://signup?ref=DMX4A2B1C
+const DEEP_LINK_BASE = `${SOCKET_URL.replace(/\/+$/, '')}/ref`;  // e.g. https://p1.drivegaadi.app/ref/DMX4A2B1C
 
 const ReferralScreen = ({ route, navigation }: any) => {
   const userType = useAppSelector((s) => s.auth.user?.userType);
