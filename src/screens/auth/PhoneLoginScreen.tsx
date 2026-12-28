@@ -9,6 +9,9 @@ import {
   Alert,
   ActivityIndicator,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -178,7 +181,10 @@ const PhoneLoginScreen = ({ navigation }: any) => {
         animationType="fade"
         onRequestClose={() => setShowAdminModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <View style={styles.adminModal}>
             <View style={styles.adminModalHeader}>
               <Icon name="shield-account" size={22} color="#C9A84C" />
@@ -190,11 +196,10 @@ const PhoneLoginScreen = ({ navigation }: any) => {
             <TextInput
               style={styles.adminSecretInput}
               placeholder="Secret key"
-              placeholderTextColor="#555"
+              placeholderTextColor="#666"
               secureTextEntry
               value={adminSecretKey}
               onChangeText={setAdminSecretKey}
-              autoFocus
               onSubmitEditing={handleAdminLogin}
             />
             <View style={styles.adminButtonRow}>
@@ -217,7 +222,7 @@ const PhoneLoginScreen = ({ navigation }: any) => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <View style={styles.header}>
@@ -226,7 +231,15 @@ const PhoneLoginScreen = ({ navigation }: any) => {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.content}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         <View style={styles.titleContainer}>
           <Text style={styles.title}>Enter Your Phone Number</Text>
           <Text style={styles.subtitle}>
@@ -280,7 +293,8 @@ const PhoneLoginScreen = ({ navigation }: any) => {
           <Text style={styles.linkText}>Terms of Service</Text> and{' '}
           <Text style={styles.linkText}>Privacy Policy</Text>
         </Text>
-      </View>
+      </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
@@ -300,9 +314,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 24,
     paddingTop: 40,
+    paddingBottom: 32,
   },
   titleContainer: {
     marginBottom: 40,

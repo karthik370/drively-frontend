@@ -203,6 +203,24 @@ export type SupportThread = {
   threadUserId: string;
   lastMessage: string;
   lastAt: string;
+  lastSenderId?: string | null;
+  isOnboarding?: boolean;
+  isGeneral?: boolean;
+  driverDetails?: {
+    id: string;
+    name: string;
+    phoneNumber: string;
+    joinedAt: string;
+    kyc?: { status: string; failureReason?: string | null } | null;
+    documents?: { documentsVerified: boolean; backgroundCheckStatus: string; rejectionReason?: string | null } | null;
+  } | null;
+  userDetails?: {
+    id: string;
+    name: string;
+    phoneNumber: string;
+    userType: string;
+    joinedAt: string;
+  } | null;
   booking: {
     id: string;
     bookingNumber: string;
@@ -1585,10 +1603,10 @@ export const getPublicTracking = async (shareToken: string): Promise<any> => {
 // ── Emergency / SOS ─────────────────────────────────────────────────
 
 export const triggerSOS = async (params: {
-  bookingId: string;
+  bookingId?: string;
   latitude: number;
   longitude: number;
-}): Promise<{ emergencyId: string; status: string }> => {
+}): Promise<{ emergencyId: string | null; status: string }> => {
   try {
     const res = await api.post<ApiResponse<any>>('/emergency/trigger', params);
     return unwrap(res);
@@ -1992,6 +2010,87 @@ export const markBookingChatMessagesRead = async (
       `/bookings/${bookingId}/messages/read`
     );
     return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+// ── General Support Ticket ───────────────────────────────────────────────────
+export const createGeneralSupportTicket = async (
+  message?: string
+): Promise<{ bookingId: string; threadUserId: string; clientMessageId?: string }> => {
+  try {
+    const res = await api.post<ApiResponse<{ bookingId: string; threadUserId: string; clientMessageId?: string }>>(
+      '/support/general-ticket',
+      message ? { message } : {}
+    );
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+// ── Persisted Notifications API ──────────────────────────────────────────────
+export type PersistedNotification = {
+  id: string;
+  type:
+    | 'BOOKING'
+    | 'PAYMENT'
+    | 'PROMOTION'
+    | 'SYSTEM'
+    | 'SAFETY'
+    | 'DRIVER_UPDATE'
+    | 'DOCUMENT_UPDATE';
+  title: string;
+  body: string;
+  data: Record<string, any>;
+  imageUrl?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+};
+
+export const getNotifications = async (
+  limit = 60
+): Promise<{ notifications: PersistedNotification[]; unreadCount: number }> => {
+  try {
+    const res = await api.get<ApiResponse<{ notifications: PersistedNotification[]; unreadCount: number }>>(
+      '/notifications',
+      { params: { limit, _t: Date.now() } }
+    );
+    return unwrap(res);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+export const markNotificationRead = async (id: string): Promise<void> => {
+  try {
+    await api.patch(`/notifications/${encodeURIComponent(id)}/read`);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+export const markAllNotificationsRead = async (): Promise<void> => {
+  try {
+    await api.post('/notifications/read-all');
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+export const deleteNotificationApi = async (id: string): Promise<void> => {
+  try {
+    await api.delete(`/notifications/${encodeURIComponent(id)}`);
+  } catch (error) {
+    return handleAxiosError(error);
+  }
+};
+
+export const clearAllNotificationsApi = async (): Promise<void> => {
+  try {
+    await api.delete('/notifications');
   } catch (error) {
     return handleAxiosError(error);
   }

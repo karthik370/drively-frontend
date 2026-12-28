@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert, Keyboard, KeyboardAvoidingView, Platform,
   ScrollView, StyleSheet, Text, TextInput,
-  TouchableOpacity, TouchableWithoutFeedback, View,
+  TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -95,8 +95,11 @@ const TipDriverScreen = ({ navigation, route }: any) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
             <View style={styles.card}>
               <Text style={styles.label}>Amount (INR)</Text>
               <TextInput
@@ -107,7 +110,8 @@ const TipDriverScreen = ({ navigation, route }: any) => {
                 value={amountText}
                 onChangeText={setAmountText}
                 placeholder="Enter amount"
-                placeholderTextColor="#444444"
+                placeholderTextColor="#666666"
+                editable={!isPaying}
               />
 
               <View style={styles.quickRow}>
@@ -115,7 +119,7 @@ const TipDriverScreen = ({ navigation, route }: any) => {
                   <TouchableOpacity
                     key={v}
                     style={styles.quickBtn}
-                    onPress={() => { Keyboard.dismiss(); setAmountText(String(v)); }}
+                    onPress={() => setAmountText(String(v))}
                   >
                     <Text style={styles.quickText}>₹{v}</Text>
                   </TouchableOpacity>
@@ -125,7 +129,7 @@ const TipDriverScreen = ({ navigation, route }: any) => {
               <TouchableOpacity
                 style={[styles.cta, styles.ctaWallet, isPaying ? styles.ctaDisabled : null]}
                 disabled={isPaying}
-                onPress={() => { Keyboard.dismiss(); tipWithWallet(); }}
+                onPress={() => { Keyboard.dismiss(); void tipWithWallet(); }}
               >
                 <Text style={styles.ctaText}>Pay with Wallet</Text>
               </TouchableOpacity>
@@ -133,15 +137,14 @@ const TipDriverScreen = ({ navigation, route }: any) => {
               <TouchableOpacity
                 style={[styles.cta, styles.ctaCashfree, isPaying ? styles.ctaDisabled : null]}
                 disabled={isPaying}
-                onPress={() => { Keyboard.dismiss(); tipWithCashfree(); }}
+                onPress={() => { Keyboard.dismiss(); void tipWithCashfree(); }}
               >
                 <Text style={styles.ctaText}>Pay Online</Text>
               </TouchableOpacity>
 
               <Text style={styles.hint}>Tip is allowed only after trip completion.</Text>
             </View>
-          </ScrollView>
-        </TouchableWithoutFeedback>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

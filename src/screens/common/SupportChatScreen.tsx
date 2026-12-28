@@ -54,6 +54,8 @@ const SupportChatScreen = ({ navigation, route }: any) => {
 
   const bookingId = bookingIdParam || currentBookingId;
   const isOnboarding = bookingId.startsWith('onboarding:');
+  const isGeneral = bookingId.startsWith('general:');
+  const isSynthetic = isOnboarding || isGeneral;
 
   const [text, setText] = useState<string>('');
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -69,11 +71,11 @@ const SupportChatScreen = ({ navigation, route }: any) => {
     return String(userId || '');
   }, [isAdmin, threadUserIdParam, resolvedThreadUserId, userId]);
 
-  // If admin and no threadUserId param, auto-resolve from booking
+  // If admin and no threadUserId param, auto-resolve from booking (skip synthetic onboarding/general threads)
   useEffect(() => {
     if (!isAdmin) return;
     if (threadUserIdParam) return; // already have it
-    if (!bookingId) return;
+    if (!bookingId || isSynthetic) return;
     let active = true;
     void (async () => {
       try {
@@ -83,7 +85,7 @@ const SupportChatScreen = ({ navigation, route }: any) => {
       } catch {}
     })();
     return () => { active = false; };
-  }, [isAdmin, bookingId, threadUserIdParam]);
+  }, [isAdmin, bookingId, threadUserIdParam, isSynthetic]);
 
   const canSend = useMemo(() => {
     return Boolean(bookingId) && Boolean(effectiveThreadUserId) && text.trim().length > 0;
@@ -249,7 +251,8 @@ const SupportChatScreen = ({ navigation, route }: any) => {
             </View>
           ) : (
             <FlatList
-              removeClippedSubviews={true}
+              removeClippedSubviews={Platform.OS === 'android'}
+              keyboardShouldPersistTaps="handled"
               maxToRenderPerBatch={8}
               windowSize={5}
               initialNumToRender={8}

@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
-  Pressable,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -35,6 +34,7 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
   const [timer, setTimer] = useState(30);
   const hiddenInputRef = useRef<any>(null);
   const verifyingRef = useRef(false);
+  const lastAutoSubmittedRef = useRef('');
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -43,9 +43,10 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
     return () => clearInterval(interval);
   }, []);
 
-  // Focus the hidden input as soon as screen mounts (required for iOS one-time-code keyboard banner)
+  // Delay focus slightly so Android SMS Autofill & iOS oneTimeCode bind cleanly
+  // after the navigation transition finishes.
   useEffect(() => {
-    const t = setTimeout(() => hiddenInputRef.current?.focus(), 300);
+    const t = setTimeout(() => hiddenInputRef.current?.focus(), 380);
     return () => clearTimeout(t);
   }, []);
 
@@ -147,32 +148,49 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
     return findAccessTokenRecursive(payload);
   };
 
-  // ── Auto-submit when all 6 digits filled ───────────────────────────────────
+  // ── Smart OTP extraction — handles typing, autofill, AND pasted full SMS ──
+  const extractOtpDigits = useCallback((raw: string): string => {
+    const text = String(raw || '');
+    // Standalone 6-digit code inside pasted text, e.g. "Your OTP is 482913."
+    const standalone = text.match(/(?:^|\D)(\d{6})(?:\D|$)/);
+    if (standalone?.[1]) return standalone[1];
+    // Spaced/hyphenated 6-digit code, e.g. "482 913" or "482-913"
+    const compact = text.replace(/[\s-]/g, '');
+    const compactMatch = compact.match(/(?:^|\D)(\d{6})(?:\D|$)/);
+    if (compactMatch?.[1]) return compactMatch[1];
+    // Fallback: incremental typing or shorter paste
+    return text.replace(/\D/g, '').slice(0, 6);
+  }, []);
+
+  // ── Auto-submit once when all 6 digits filled ─────────────────────────────
   const tryAutoSubmit = useCallback((digits: string) => {
     if (verifyingRef.current || localLoading || isLoading) return;
-    if (digits.length === 6) {
+    if (digits.length === 6 && lastAutoSubmittedRef.current !== digits) {
+      lastAutoSubmittedRef.current = digits;
       verifyingRef.current = true;
       handleVerifyOtp(digits).finally(() => { verifyingRef.current = false; });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localLoading, isLoading]);
 
-  // ── Single input handler — works for typing AND SMS auto-fill ──────────────
+  // ── Single input handler — works for typing, SMS auto-fill, AND paste ─────
   const handleOtpChange = useCallback((value: string) => {
-    const digits = value.replace(/\D/g, '').slice(0, 6);
+    const digits = extractOtpDigits(value);
+    if (digits.length < 6) {
+      lastAutoSubmittedRef.current = '';
+    }
     setOtpValue(digits);
     if (digits.length === 6) {
       hiddenInputRef.current?.blur();
       tryAutoSubmit(digits);
     }
-  }, [tryAutoSubmit]);
+  }, [extractOtpDigits, tryAutoSubmit]);
 
   // ── Verify via MSG91 ───────────────────────────────────────────────────────
   const handleVerifyOtp = async (otpCode: string) => {
-    if (verifyingRef.current && otpCode === otpValue) {
-      // Only the auto-submit guard sets this, manual tap is allowed
-    }
     if (localLoading || isLoading) return;
+    const cleanedOtp = String(otpCode || '').replace(/\D/g, '').slice(0, 6);
+    if (cleanedOtp.length !== 6) return;
 
     try {
       setLocalLoading(true);
@@ -180,7 +198,7 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
       if (!reqIdToUse) throw new Error('OTP request expired. Please go back and request OTP again.');
 
       const attemptVerify = async () =>
-        OTPWidget.verifyOTP({ reqId: reqIdToUse, otp: String(otpCode || '').trim() } as any);
+        OTPWidget.verifyOTP({ reqId: reqIdToUse, otp: cleanedOtp } as any);
 
       let verifyResp: any;
       try { verifyResp = await attemptVerify(); }
@@ -267,8 +285,9 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
         showAlert('Already Verified', 'Your OTP was already verified. Go back and request a new OTP if needed.');
       } else {
         showAlert('Error', errMsg);
+        lastAutoSubmittedRef.current = '';
         setOtpValue('');
-        setTimeout(() => hiddenInputRef.current?.focus(), 100);
+        setTimeout(() => hiddenInputRef.current?.focus(), 120);
       }
     } finally {
       setLocalLoading(false);
@@ -293,8 +312,9 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
       const newReqId = extractReqId(retryResp);
       if (newReqId && newReqId !== reqIdToUse) setCurrentReqId(newReqId);
       setTimer(30);
+      lastAutoSubmittedRef.current = '';
       setOtpValue('');
-      setTimeout(() => hiddenInputRef.current?.focus(), 100);
+      setTimeout(() => hiddenInputRef.current?.focus(), 120);
     } catch (err: any) {
       try {
         const identifier = String(msg91Identifier || '').trim();
@@ -304,8 +324,9 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
         if (!newReqId) throw new Error(getErrorMessage(err) || 'Failed to resend OTP');
         setCurrentReqId(newReqId);
         setTimer(30);
+        lastAutoSubmittedRef.current = '';
         setOtpValue('');
-        setTimeout(() => hiddenInputRef.current?.focus(), 100);
+        setTimeout(() => hiddenInputRef.current?.focus(), 120);
       } catch (fallbackErr: any) {
         showAlert('Error', getErrorMessage(fallbackErr) || 'Failed to resend OTP');
       }
@@ -349,61 +370,75 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
 
         <ScaleIn delay={250}>
           {/*
-           * ── OTP Input: single transparent TextInput over 6 visual boxes ──
+           * ── OTP Input: single real TextInput overlaid over 6 visual boxes ──
            *
-           * WHY THIS WORKS (and 6 individual inputs don't):
-           *   • Android SMS auto-fill (autoComplete="sms-otp") targets the ONE
-           *     focused input. With 6 inputs, Android doesn't know which to fill.
-           *   • iOS one-time-code keyboard banner fills the focused input and
-           *     requires textContentType="oneTimeCode" on that exact input.
-           *   • The input is NOT hidden (opacity:0 + height:0 = auto-fill blocked).
-           *     It's transparent and overlaid over the boxes at real size.
+           * Root-cause fixes for paste + autofill reliability:
+           *   1. NO maxLength={6} — pasting "Your OTP is 482913" or "482 913"
+           *      gets truncated BEFORE onChangeText if maxLength={6} is set.
+           *   2. opacity: 1 (not 0.01) + no letterSpacing + no caretHidden —
+           *      prevents Android/iOS from suppressing the native Paste menu
+           *      and SMS Autofill overlay when tapping Box 1.
+           *   3. pointerEvents="none" on visual boxes so tap & long-press hit
+           *      the real TextInput directly (enabling Paste anywhere on the row).
            */}
-          <Pressable
-            style={styles.otpContainer}
-            onPress={() => hiddenInputRef.current?.focus()}
-          >
-            {/* Single real input — transparent, covers the boxes */}
-            <TextInput
-              ref={hiddenInputRef}
-              style={styles.hiddenInput}
-              value={otpValue}
-              onChangeText={handleOtpChange}
-              keyboardType="number-pad"
-              maxLength={6}
-              // iOS: shows OTP suggestion from keyboard banner
-              textContentType="oneTimeCode"
-              // Android: triggers SMS auto-retriever
-              autoComplete="sms-otp"
-              autoFocus
-              caretHidden
-              onFocus={() => setIsFocused(true)}
-              onBlur={() => setIsFocused(false)}
-            />
+          <View style={styles.otpWrapper}>
+            <View style={styles.otpContainer}>
+              <TextInput
+                ref={hiddenInputRef}
+                style={styles.hiddenInput}
+                value={otpValue}
+                onChangeText={handleOtpChange}
+                keyboardType={Platform.OS === 'ios' ? 'number-pad' : 'numeric'}
+                returnKeyType="done"
+                // iOS: shows OTP suggestion from SMS on keyboard QuickType bar
+                textContentType="oneTimeCode"
+                // Android: triggers Google SMS Autofill / SMS Retriever
+                autoComplete="sms-otp"
+                importantForAutofill="yes"
+                contextMenuHidden={false}
+                selectTextOnFocus={false}
+                selectionColor="rgba(201,168,76,0.02)"
+                underlineColorAndroid="transparent"
+                onFocus={() => setIsFocused(true)}
+                onBlur={() => setIsFocused(false)}
+                accessibilityLabel="OTP verification code input"
+                accessibilityHint="Enter or paste the 6-digit verification code"
+              />
 
-            {/* 6 visual display boxes — NOT TextInputs, just UI */}
-            {[0, 1, 2, 3, 4, 5].map((i) => {
-              const digit = otpValue[i] ?? '';
-              const isActive = isFocused && i === activeBotIndex && !allFilled;
-              const isFilled = digit !== '';
-              return (
-                <View
-                  key={i}
-                  style={[
-                    styles.otpBox,
-                    isFilled && styles.otpBoxFilled,
-                    isActive && styles.otpBoxActive,
-                  ]}
-                >
-                  {digit ? (
-                    <Text style={styles.otpDigit}>{digit}</Text>
-                  ) : isActive && cursorVisible ? (
-                    <View style={styles.cursor} />
-                  ) : null}
-                </View>
-              );
-            })}
-          </Pressable>
+              {/* 6 visual display boxes — pointerEvents="none" passes taps & long-press straight to TextInput */}
+              <View style={styles.boxesRow} pointerEvents="none">
+                {[0, 1, 2, 3, 4, 5].map((i) => {
+                  const digit = otpValue[i] ?? '';
+                  const isActive = isFocused && i === activeBotIndex && !allFilled;
+                  const isFilled = digit !== '';
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        styles.otpBox,
+                        isFilled && styles.otpBoxFilled,
+                        isActive && styles.otpBoxActive,
+                      ]}
+                    >
+                      {digit ? (
+                        <Text style={styles.otpDigit}>{digit}</Text>
+                      ) : isActive && cursorVisible ? (
+                        <View style={styles.cursor} />
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => hiddenInputRef.current?.focus()}
+              style={styles.pasteHintRow}
+            >
+              <Icon name="content-paste" size={14} color={G.textSecondary} />
+              <Text style={styles.pasteHintText}>Tap or long-press the first box to paste copied OTP</Text>
+            </TouchableOpacity>
+          </View>
         </ScaleIn>
 
         {(isLoading || localLoading) && (
@@ -452,16 +487,23 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 16, color: G.textSecondary, lineHeight: 24 },
   phoneText: { color: G.textPrimary, fontWeight: '600' },
 
-  // OTP container — Pressable so tapping anywhere focuses the hidden input
+  // OTP wrapper & row
+  otpWrapper: {
+    marginBottom: 28,
+  },
   otpContainer: {
+    position: 'relative',
+    height: 60,
+  },
+  boxesRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 32,
-    position: 'relative',
+    height: 60,
   },
 
-  // The real TextInput: transparent text, no border, overlaid over boxes
-  // It has real dimensions so Android's SMS auto-fill API can target it
+  // Real TextInput overlaid directly above visual boxes at full opacity: 1.
+  // Transparent text + subtle selectionColor keeps native Paste popover and
+  // SMS Autofill working on both Android and iOS without visual overlap.
   hiddenInput: {
     position: 'absolute',
     top: 0,
@@ -471,9 +513,21 @@ const styles = StyleSheet.create({
     color: 'transparent',
     backgroundColor: 'transparent',
     zIndex: 10,
-    fontSize: 24,
-    letterSpacing: 40,  // spaces out chars roughly over the boxes
-    opacity: 0.01,      // visually invisible but NOT zero — auto-fill can target it
+    fontSize: 18,
+    paddingHorizontal: 8,
+    opacity: 1,
+  },
+
+  pasteHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+  },
+  pasteHintText: {
+    fontSize: 12,
+    color: G.textSecondary,
   },
 
   // Visual digit boxes (plain Views, not TextInputs)

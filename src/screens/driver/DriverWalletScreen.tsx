@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import {
     View, Text, StyleSheet, ScrollView, TouchableOpacity,
     RefreshControl, ActivityIndicator, Modal, TextInput,
-    Keyboard, KeyboardAvoidingView, Platform, TouchableWithoutFeedback,
+    Keyboard, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -97,11 +97,13 @@ const DriverWalletScreen = ({ navigation }: any) => {
             setTimeout(() => {
                 setIsTopping(false);
                 if (didSucceed) {
-                    showAlert('✅ Top-up Successful', `₹${amt.toFixed(0)} added to your wallet!`);
                     setShowTopupModal(false);
                     setTopupAmount('100');
                     apiCache.invalidate('driver-wallet:');
                     fetchData();
+                    setTimeout(() => {
+                        showAlert('✅ Top-up Successful', `₹${amt.toFixed(0)} added to your wallet!`);
+                    }, 150);
                 }
             }, 300);
         }
@@ -411,13 +413,17 @@ const DriverWalletScreen = ({ navigation }: any) => {
             </ScrollView>
 
             {/* ── Top-up Modal ── */}
-            <Modal visible={showTopupModal} transparent animationType="slide">
+            <Modal visible={showTopupModal} transparent animationType="slide" onRequestClose={() => { if (!isTopping) setShowTopupModal(false); }}>
                 <KeyboardAvoidingView
                     style={{ flex: 1 }}
                     behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 >
-                    <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-                        <View style={styles.modalOverlay}>
+                    <View style={styles.modalOverlay}>
+                        <ScrollView
+                            keyboardShouldPersistTaps="handled"
+                            bounces={false}
+                            contentContainerStyle={styles.modalScrollContent}
+                        >
                             <View style={styles.modalCard}>
                                 <Text style={styles.modalTitle}>Add Money to Wallet</Text>
                                 <Text style={styles.modalHint}>Pay via Cashfree. Amount credits instantly on success.</Text>
@@ -439,7 +445,7 @@ const DriverWalletScreen = ({ navigation }: any) => {
                                         <TouchableOpacity
                                             key={v}
                                             style={styles.quickBtn}
-                                            onPress={() => { Keyboard.dismiss(); setTopupAmount(String(v)); }}
+                                            onPress={() => setTopupAmount(String(v))}
                                         >
                                             <Text style={styles.quickText}>₹{v}</Text>
                                         </TouchableOpacity>
@@ -455,26 +461,30 @@ const DriverWalletScreen = ({ navigation }: any) => {
                                     </TouchableOpacity>
                                     <TouchableOpacity
                                         style={[styles.modalConfirmBtn, { backgroundColor: '#059669' }, isTopping && { opacity: 0.6 }]}
-                                        onPress={() => { Keyboard.dismiss(); handleTopup(); }}
+                                        onPress={() => { Keyboard.dismiss(); void handleTopup(); }}
                                         disabled={isTopping}
                                     >
                                         <Text style={styles.modalConfirmText}>{isTopping ? 'Processing…' : 'Pay Now'}</Text>
                                     </TouchableOpacity>
                                 </View>
                             </View>
-                        </View>
-                    </TouchableWithoutFeedback>
+                        </ScrollView>
+                    </View>
                 </KeyboardAvoidingView>
             </Modal>
 
             {/* ── Payout Modal ── */}
-            <Modal visible={showPayoutModal} transparent animationType="slide">
+            <Modal visible={showPayoutModal} transparent animationType="slide" onRequestClose={() => { if (!isSubmitting) { setShowPayoutModal(false); setIsEditingPayoutMethod(false); } }}>
                 <KeyboardAvoidingView
                     style={{ flex: 1 }}
                     behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 >
-                    <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-                        <View style={styles.modalOverlay}>
+                    <View style={styles.modalOverlay}>
+                        <ScrollView
+                            keyboardShouldPersistTaps="handled"
+                            bounces={false}
+                            contentContainerStyle={styles.modalScrollContent}
+                        >
                             <View style={styles.modalCard}>
                                 <Text style={styles.modalTitle}>
                                     {isEditingPayoutMethod ? 'Edit Payout Method' : 'Withdraw Earnings'}
@@ -489,6 +499,7 @@ const DriverWalletScreen = ({ navigation }: any) => {
                                     returnKeyType="done"
                                     onSubmitEditing={Keyboard.dismiss}
                                     placeholder="Enter amount (min ₹100)"
+                                    placeholderTextColor="#666"
                                     value={payoutAmount}
                                     onChangeText={setPayoutAmount}
                                     editable={!isSubmitting}
@@ -497,14 +508,14 @@ const DriverWalletScreen = ({ navigation }: any) => {
                                 <View style={styles.methodToggleRow}>
                                     <TouchableOpacity
                                         style={[styles.methodToggle, payoutMethod === 'UPI' && styles.methodToggleActive]}
-                                        onPress={() => { Keyboard.dismiss(); setPayoutMethod('UPI'); }}
+                                        onPress={() => setPayoutMethod('UPI')}
                                     >
                                         <Icon name="cellphone" size={16} color={payoutMethod === 'UPI' ? '#fff' : '#CCC'} />
                                         <Text style={[styles.methodToggleText, payoutMethod === 'UPI' && styles.methodToggleTextActive]}>UPI</Text>
                                     </TouchableOpacity>
                                     <TouchableOpacity
                                         style={[styles.methodToggle, payoutMethod === 'BANK' && styles.methodToggleActive]}
-                                        onPress={() => { Keyboard.dismiss(); setPayoutMethod('BANK'); }}
+                                        onPress={() => setPayoutMethod('BANK')}
                                     >
                                         <Icon name="bank" size={16} color={payoutMethod === 'BANK' ? '#fff' : '#CCC'} />
                                         <Text style={[styles.methodToggleText, payoutMethod === 'BANK' && styles.methodToggleTextActive]}>Bank</Text>
@@ -519,6 +530,7 @@ const DriverWalletScreen = ({ navigation }: any) => {
                                         value={upiId}
                                         onChangeText={setUpiId}
                                         autoCapitalize="none"
+                                        autoCorrect={false}
                                         returnKeyType="done"
                                         onSubmitEditing={Keyboard.dismiss}
                                         editable={!isSubmitting}
@@ -537,63 +549,78 @@ const DriverWalletScreen = ({ navigation }: any) => {
                                     <TouchableOpacity style={styles.modalCancelBtn} onPress={() => { if (!isSubmitting) { Keyboard.dismiss(); setShowPayoutModal(false); setIsEditingPayoutMethod(false); } }}>
                                         <Text style={styles.modalCancelText}>Cancel</Text>
                                     </TouchableOpacity>
-                                    <TouchableOpacity style={[styles.modalConfirmBtn, isSubmitting && { opacity: 0.6 }]} onPress={() => { Keyboard.dismiss(); handlePayout(); }} disabled={isSubmitting}>
+                                    <TouchableOpacity style={[styles.modalConfirmBtn, isSubmitting && { opacity: 0.6 }]} onPress={() => { Keyboard.dismiss(); void handlePayout(); }} disabled={isSubmitting}>
                                         <Text style={styles.modalConfirmText}>{isSubmitting ? 'Processing...' : 'Withdraw'}</Text>
                                     </TouchableOpacity>
                                 </View>
                             </View>
-                        </View>
-                    </TouchableWithoutFeedback>
+                        </ScrollView>
+                    </View>
                 </KeyboardAvoidingView>
             </Modal>
 
             {/* ── UPI Save Modal ── */}
-            <Modal visible={showUpiModal} transparent animationType="slide">
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalCard}>
-                        <Text style={styles.modalTitle}>Add UPI ID</Text>
-                        <Text style={styles.modalHint}>Customers will scan your QR code and pay directly to this UPI ID after a ride.</Text>
-                        <TextInput
-                            style={[styles.modalInput, { fontSize: 15 }]}
-                            placeholder="e.g. 9999999999@ybl  or  name@okicici"
-                            placeholderTextColor="#555"
-                            value={upiInput}
-                            onChangeText={setUpiInput}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            keyboardType="email-address"
-                            editable={!savingUpi}
-                            autoFocus
-                        />
-                        <View style={styles.modalActions}>
-                            <TouchableOpacity style={styles.modalCancelBtn} onPress={() => { if (!savingUpi) setShowUpiModal(false); }}>
-                                <Text style={styles.modalCancelText}>Cancel</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[styles.modalConfirmBtn, { backgroundColor: '#6366f1' }, savingUpi && { opacity: 0.6 }]}
-                                disabled={savingUpi}
-                                onPress={async () => {
-                                    const trimmed = upiInput.trim();
-                                    if (!trimmed) { showAlert('Required', 'Please enter your UPI ID'); return; }
-                                    if (!trimmed.includes('@')) { showAlert('Invalid UPI ID', 'Must contain @ — e.g. name@okicici'); return; }
-                                    setSavingUpi(true);
-                                    try {
-                                        await saveDriverUpiId(trimmed);
-                                        setShowUpiModal(false);
-                                        showAlert('✅ UPI ID Saved!', `Customers can now pay you via QR scan to\n${trimmed}`);
-                                        fetchData();
-                                    } catch (e: any) {
-                                        showAlert('Save Failed', e?.message || 'Could not save UPI ID. Try again.');
-                                    } finally {
-                                        setSavingUpi(false);
-                                    }
-                                }}
-                            >
-                                <Text style={styles.modalConfirmText}>Save UPI ID</Text>
-                            </TouchableOpacity>
-                        </View>
+            <Modal visible={showUpiModal} transparent animationType="slide" onRequestClose={() => { if (!savingUpi) setShowUpiModal(false); }}>
+                <KeyboardAvoidingView
+                    style={{ flex: 1 }}
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                >
+                    <View style={styles.modalOverlay}>
+                        <ScrollView
+                            keyboardShouldPersistTaps="handled"
+                            bounces={false}
+                            contentContainerStyle={styles.modalScrollContent}
+                        >
+                            <View style={styles.modalCard}>
+                                <Text style={styles.modalTitle}>Add UPI ID</Text>
+                                <Text style={styles.modalHint}>Customers will scan your QR code and pay directly to this UPI ID after a ride.</Text>
+                                <TextInput
+                                    style={[styles.modalInput, { fontSize: 15 }]}
+                                    placeholder="e.g. 9999999999@ybl  or  name@okicici"
+                                    placeholderTextColor="#666"
+                                    value={upiInput}
+                                    onChangeText={setUpiInput}
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    keyboardType="email-address"
+                                    returnKeyType="done"
+                                    onSubmitEditing={Keyboard.dismiss}
+                                    editable={!savingUpi}
+                                />
+                                <View style={styles.modalActions}>
+                                    <TouchableOpacity style={styles.modalCancelBtn} onPress={() => { if (!savingUpi) { Keyboard.dismiss(); setShowUpiModal(false); } }}>
+                                        <Text style={styles.modalCancelText}>Cancel</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.modalConfirmBtn, { backgroundColor: '#6366f1' }, savingUpi && { opacity: 0.6 }]}
+                                        disabled={savingUpi}
+                                        onPress={async () => {
+                                            Keyboard.dismiss();
+                                            const trimmed = upiInput.trim();
+                                            if (!trimmed) { showAlert('Required', 'Please enter your UPI ID'); return; }
+                                            if (!trimmed.includes('@')) { showAlert('Invalid UPI ID', 'Must contain @ — e.g. name@okicici'); return; }
+                                            setSavingUpi(true);
+                                            try {
+                                                await saveDriverUpiId(trimmed);
+                                                setShowUpiModal(false);
+                                                fetchData();
+                                                setTimeout(() => {
+                                                    showAlert('✅ UPI ID Saved!', `Customers can now pay you via QR scan to\n${trimmed}`);
+                                                }, 150);
+                                            } catch (e: any) {
+                                                showAlert('Save Failed', e?.message || 'Could not save UPI ID. Try again.');
+                                            } finally {
+                                                setSavingUpi(false);
+                                            }
+                                        }}
+                                    >
+                                        <Text style={styles.modalConfirmText}>Save UPI ID</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </ScrollView>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
         </SafeAreaView>
     );
@@ -692,6 +719,7 @@ const styles = StyleSheet.create({
 
     // Modals
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+    modalScrollContent: { flexGrow: 1, justifyContent: 'flex-end' },
     modalCard: {
         backgroundColor: G.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24,
         padding: 24, paddingBottom: 40,

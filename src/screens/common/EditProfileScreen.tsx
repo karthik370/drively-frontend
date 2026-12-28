@@ -4,6 +4,8 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -164,7 +166,16 @@ const EditProfileScreen = ({ navigation }: any) => {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         <View style={styles.card}>
           <View style={styles.avatarRow}>
             <View style={styles.avatarWrap}>
@@ -194,7 +205,7 @@ const EditProfileScreen = ({ navigation }: any) => {
             onChangeText={setFirstName}
             style={styles.input}
             placeholder="First name"
-            placeholderTextColor="#555"
+            placeholderTextColor="#777"
           />
 
           <Text style={[styles.label, { marginTop: 12 }]}>Last Name *</Text>
@@ -203,7 +214,7 @@ const EditProfileScreen = ({ navigation }: any) => {
             onChangeText={setLastName}
             style={styles.input}
             placeholder="Last name"
-            placeholderTextColor="#555"
+            placeholderTextColor="#777"
           />
 
           <Text style={[styles.label, { marginTop: 12 }]}>Email Address *</Text>
@@ -212,7 +223,7 @@ const EditProfileScreen = ({ navigation }: any) => {
             onChangeText={setEmail}
             style={styles.input}
             placeholder="Enter your email"
-            placeholderTextColor="#555"
+            placeholderTextColor="#777"
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -229,6 +240,7 @@ const EditProfileScreen = ({ navigation }: any) => {
           {isSaving ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.saveText}>Save</Text>}
         </TouchableOpacity>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

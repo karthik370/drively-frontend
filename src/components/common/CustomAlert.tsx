@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import {
+  Alert,
   Animated,
   Dimensions,
   Modal,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -73,6 +75,21 @@ export const CustomAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [scaleAnim, opacityAnim, present]);
 
   const showAlert = useCallback((opts: AlertOptions) => {
+    // On iOS, presenting a React Native <Modal> on top of any existing <Modal>
+    // (Wallet, Tracking QR/Rating, RideConfirm, Cashfree, etc.) deadlocks UIKit's
+    // touch responder chain. Native UIAlertController safely presents above everything.
+    if (Platform.OS === 'ios') {
+      const nativeButtons = opts.buttons?.length
+        ? opts.buttons.map((b) => ({
+            text: b.text,
+            style: b.style,
+            onPress: b.onPress,
+          }))
+        : [{ text: 'OK', style: 'default' as const }];
+      Alert.alert(opts.title, opts.message, nativeButtons);
+      return;
+    }
+
     if (visible) {
       queue.current.push(opts);
     } else {
@@ -110,6 +127,7 @@ export const CustomAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
   return (
     <AlertContext.Provider value={{ showAlert }}>
       {children}
+      {Platform.OS !== 'ios' && (
       <Modal visible={visible} transparent animationType="none" statusBarTranslucent onRequestClose={() => dismiss()}>
         <Animated.View style={[styles.overlay, { opacity: opacityAnim }]}>
           <Animated.View style={[styles.card, { transform: [{ scale: scaleAnim }] }]}>
@@ -160,6 +178,7 @@ export const CustomAlertProvider: React.FC<{ children: React.ReactNode }> = ({ c
           </Animated.View>
         </Animated.View>
       </Modal>
+      )}
     </AlertContext.Provider>
   );
 };
@@ -177,12 +196,14 @@ export const setGlobalAlertRef = (fn: (opts: AlertOptions) => void) => {
  * Works from any file — component or plain utility.
  */
 export const showAlert = (title: string, message?: string, buttons?: AlertButton[]) => {
+  if (Platform.OS === 'ios') {
+    Alert.alert(title, message, buttons as any);
+    return;
+  }
   if (_globalShowAlert) {
     _globalShowAlert({ title, message, buttons });
   } else {
-    // Fallback to native
-    const { Alert } = require('react-native');
-    showAlert(title, message, buttons as any);
+    Alert.alert(title, message, buttons as any);
   }
 };
 

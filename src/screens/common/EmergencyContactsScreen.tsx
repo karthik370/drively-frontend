@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
     View, Text, StyleSheet, TouchableOpacity, TextInput,
     FlatList, Linking, Platform, ActivityIndicator, Animated, Easing,
+    KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -126,50 +127,88 @@ const EmergencyContactsScreen = ({ navigation }: any) => {
 
         showAlert(
             '🚨 Send SOS Alert?',
-            `Emergency call + SMS will be sent to ${contacts.length} contact(s) with your live location.\n\nHold OK for 1 second to confirm.`,
+            `Choose how you want to alert ${contacts.length} trusted contact(s) and emergency services.`,
             [
                 { text: 'Cancel', style: 'cancel' },
                 {
-                    text: '🚨 Send SOS',
+                    text: 'Call 112 + Alert',
                     style: 'destructive',
                     onPress: async () => {
                         setSosSent(true);
 
-                        // Get location
                         let latitude = 0;
                         let longitude = 0;
                         try {
-                            const { status } = await Location.getForegroundPermissionsAsync();
+                            const perm = await Location.getForegroundPermissionsAsync();
+                            const status = perm.status === 'granted'
+                                ? 'granted'
+                                : (await Location.requestForegroundPermissionsAsync()).status;
                             if (status === 'granted') {
-                                const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+                                const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
                                 latitude = loc.coords.latitude;
                                 longitude = loc.coords.longitude;
                             }
                         } catch { }
 
-                        // Log to backend if in an active booking
-                        if (booking?.id && latitude !== 0) {
-                            try {
-                                await triggerSOS({ bookingId: booking.id, latitude, longitude });
-                            } catch { }
+                        // Always notify DriveGaadi backend/admin (with or without an active booking)
+                        try {
+                            await triggerSOS({
+                                bookingId: booking?.id ? String(booking.id) : undefined,
+                                latitude,
+                                longitude,
+                            });
+                        } catch { }
+
+                        try {
+                            await Linking.openURL('tel:112');
+                        } catch {
+                            showAlert('Unable to Call', 'Please dial 112 manually on your phone.');
                         }
 
-                        // Call 112
-                        Linking.openURL('tel:112').catch(() => { });
+                        setTimeout(() => setSosSent(false), 10000);
+                    },
+                },
+                {
+                    text: 'SMS Contacts',
+                    onPress: async () => {
+                        setSosSent(true);
 
-                        // SMS after short delay (so dialer opens first)
-                        setTimeout(() => {
-                            const mapsLink = latitude !== 0
-                                ? `https://maps.google.com/?q=${latitude},${longitude}`
-                                : '';
-                            const msg = `\ud83d\udea8 SOS EMERGENCY!\n\nI need immediate help. Please call me now!\n${mapsLink ? `\nMy location: ${mapsLink}` : ''}${booking?.id ? `\n\nDriveGaadi Ride #${booking.id}` : ''}`;
+                        let latitude = 0;
+                        let longitude = 0;
+                        try {
+                            const perm = await Location.getForegroundPermissionsAsync();
+                            const status = perm.status === 'granted'
+                                ? 'granted'
+                                : (await Location.requestForegroundPermissionsAsync()).status;
+                            if (status === 'granted') {
+                                const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                                latitude = loc.coords.latitude;
+                                longitude = loc.coords.longitude;
+                            }
+                        } catch { }
 
-                            const phones = contacts.map((c) => c.phone).join(',');
-                            const smsUrl = Platform.OS === 'android'
-                                ? `sms:${phones}?body=${encodeURIComponent(msg)}`
-                                : `sms:${phones}&body=${encodeURIComponent(msg)}`;
-                            Linking.openURL(smsUrl).catch(() => { });
-                        }, 1200);
+                        try {
+                            await triggerSOS({
+                                bookingId: booking?.id ? String(booking.id) : undefined,
+                                latitude,
+                                longitude,
+                            });
+                        } catch { }
+
+                        const mapsLink = (latitude !== 0 || longitude !== 0)
+                            ? `https://maps.google.com/?q=${latitude},${longitude}`
+                            : '';
+                        const msg = `🚨 SOS EMERGENCY!\n\nI need immediate help. Please call me now!${mapsLink ? `\nMy location: ${mapsLink}` : ''}${booking?.id ? `\n\nDriveGaadi Ride #${booking.id}` : ''}`;
+
+                        const phones = contacts.map((c) => c.phone).join(',');
+                        const smsUrl = Platform.OS === 'android'
+                            ? `sms:${phones}?body=${encodeURIComponent(msg)}`
+                            : `sms:${phones}&body=${encodeURIComponent(msg)}`;
+                        try {
+                            await Linking.openURL(smsUrl);
+                        } catch {
+                            showAlert('Unable to Open SMS', 'Please message your emergency contacts manually.');
+                        }
 
                         setTimeout(() => setSosSent(false), 10000);
                     },
@@ -188,12 +227,18 @@ const EmergencyContactsScreen = ({ navigation }: any) => {
                 <View style={{ width: 40 }} />
             </View>
 
+            <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
             <FlatList
-                removeClippedSubviews
+                removeClippedSubviews={Platform.OS === 'android'}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
                 data={contacts}
                 keyExtractor={(c) => c.id}
                 showsVerticalScrollIndicator={false}
-                ListHeaderComponent={() => (
+                ListHeaderComponent={(
                     <>
                         {/* ── SOS Button ── */}
                         <View style={styles.sosSection}>
@@ -334,7 +379,7 @@ const EmergencyContactsScreen = ({ navigation }: any) => {
                         </TouchableOpacity>
                     </View>
                 )}
-                ListFooterComponent={() => (
+                ListFooterComponent={(
                     <>
                         {loading && (
                             <View style={{ padding: 24, alignItems: 'center' }}>
@@ -354,6 +399,7 @@ const EmergencyContactsScreen = ({ navigation }: any) => {
                 )}
                 contentContainerStyle={styles.list}
             />
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 };

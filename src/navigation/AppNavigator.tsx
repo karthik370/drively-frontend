@@ -21,9 +21,10 @@ import {
   setPickupAddress,
   setPickupLocation,
 } from '../redux/slices/locationSlice';
-import { getActiveBooking, getBookingDetails, registerExpoPushToken } from '../services/api';
+import { getActiveBooking, registerExpoPushToken } from '../services/api';
 import { BookingStatus } from '../types';
 import socketService from '../services/socketService';
+import { routeNotificationData, setGlobalNotificationNavRef } from '../utils/notificationRouter';
 
 const Stack = createNativeStackNavigator();
 
@@ -327,74 +328,15 @@ const AppNavigator = () => {
     };
   }, [booking?.id, booking?.status, isAuthenticated]);
 
+  // Register global navigationRef so NotificationToast & cold-start push taps share one router
+  useEffect(() => {
+    setGlobalNotificationNavRef(navigationRef);
+    return () => setGlobalNotificationNavRef(null);
+  }, []);
+
   // Pending notification tap waiting until auth + navigation are ready (cold start!)
   const pendingNotifDataRef = useRef<any>(null);
   const lastHandledNotifIdRef = useRef<string | null>(null);
-
-  const routeNotificationData = async (data: any) => {
-    if (!data || !navigationRef.isReady()) return;
-
-    if (data?.type === 'admin_new_booking') {
-      (navigationRef as any).navigate('Main', {
-        screen: 'MainTabs',
-        params: { screen: 'AdminBookings' },
-      });
-      return;
-    }
-
-    const kind = String(data?.kind || '');
-    const notifBookingId = data?.bookingId ? String(data.bookingId) : '';
-
-    if (kind === 'chat' && notifBookingId) {
-      let userType: 'customer' | 'driver' =
-        data?.recipientRole === 'driver' ? 'driver' : 'customer';
-      let otherName = typeof data?.senderName === 'string' && data.senderName.trim()
-        ? data.senderName.trim()
-        : userType === 'driver'
-          ? 'Customer'
-          : 'Driver';
-
-      try {
-        const raw = await getBookingDetails(notifBookingId);
-        if (raw && raw.id) {
-          dispatch(setCurrentBooking(raw as any));
-          const myId = String(user?.id ?? '');
-          const isDrv = String((raw as any)?.driverId ?? (raw as any)?.driver?.id ?? '') === myId;
-          userType = isDrv ? 'driver' : 'customer';
-          const other = isDrv ? (raw as any)?.customer : (raw as any)?.driver;
-          const resolved = [other?.firstName, other?.lastName].filter(Boolean).join(' ').trim();
-          if (resolved) otherName = resolved;
-        }
-      } catch {
-        // Proceed with payload metadata so user still lands directly in Chat
-      }
-
-      (navigationRef as any).navigate('Main', {
-        screen: 'MainTabs',
-        params: {
-          screen: 'Chat',
-          params: { bookingId: notifBookingId, userType, otherName },
-        },
-      });
-      return;
-    }
-
-    if (
-      notifBookingId &&
-      ['booking_status', 'booking_accepted', 'payment_confirmed'].includes(kind)
-    ) {
-      try {
-        const raw = await getBookingDetails(notifBookingId);
-        if (raw && raw.id) {
-          dispatch(setCurrentBooking(raw as any));
-        }
-      } catch {}
-      (navigationRef as any).navigate('Main', {
-        screen: 'MainTabs',
-        params: { screen: 'Tracking', params: { bookingId: notifBookingId } },
-      });
-    }
-  };
 
   // Handle tapping a push notification — both warm tap and cold-start launch
   useEffect(() => {
@@ -410,7 +352,7 @@ const AppNavigator = () => {
         pendingNotifDataRef.current = data;
         return;
       }
-      void routeNotificationData(data);
+      void routeNotificationData(data, { user });
     };
 
     const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
@@ -430,7 +372,7 @@ const AppNavigator = () => {
       if (!navigationRef.isReady() || !pendingNotifDataRef.current) return;
       const data = pendingNotifDataRef.current;
       pendingNotifDataRef.current = null;
-      void routeNotificationData(data);
+      void routeNotificationData(data, { user });
     }, 300);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps

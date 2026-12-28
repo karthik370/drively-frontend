@@ -19,6 +19,7 @@ import { BookingStatus, PaymentMethod, VehicleType } from '../../types';
 import SubscriptionGate from '../../components/driver/SubscriptionGate';
 import { getDriverSubscriptionStatus } from '../../services/api';
 import { showAlert } from '../../components/common/CustomAlert';
+import SOSButton from '../../components/common/SOSButton';
 import { G } from '../../constants/glassStyles';
 
 const DriverOnlineScreen = ({ navigation }: any) => {
@@ -524,6 +525,8 @@ const DriverOnlineScreen = ({ navigation }: any) => {
                 <Text style={styles.badgeText}>{requestCount}</Text>
               </View>
             ) : null}
+
+            <SOSButton bookingId={currentBooking?.id ? String(currentBooking.id) : undefined} compact />
           </View>
         </View>
 
@@ -865,11 +868,12 @@ const styles = StyleSheet.create({
   },
   activeTripCard: {
     marginHorizontal: 16,
-    marginBottom: 10,
+    marginTop: Platform.OS === 'ios' ? 16 : 10,
+    marginBottom: Platform.OS === 'ios' ? 14 : 10,
     backgroundColor: Platform.OS === 'android' ? '#151518' : G.glass3,
     borderRadius: 16,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: Platform.OS === 'ios' ? 16 : 14,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1.5,

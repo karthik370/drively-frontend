@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { G } from '../../constants/glassStyles';
 
@@ -10,21 +11,23 @@ import { showAlert } from '../../components/common/CustomAlert';
 const CustomerWalletScreen = ({ navigation }: any) => {
   const [balance, setBalance] = useState<number>(0);
 
-  useEffect(() => {
-    let alive = true;
-    getWalletBalance()
-      .then((b) => {
-        if (!alive) return;
-        setBalance(Number(b.balance || 0));
-      })
-      .catch((e: any) => {
-        if (!alive) return;
-        showAlert('Wallet', e?.message || 'Failed to load wallet balance');
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      getWalletBalance()
+        .then((b) => {
+          if (!alive) return;
+          setBalance(Number(b.balance || 0));
+        })
+        .catch((e: any) => {
+          if (!alive) return;
+          showAlert('Wallet', e?.message || 'Failed to load wallet balance');
+        });
+      return () => {
+        alive = false;
+      };
+    }, [])
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top','bottom']}>

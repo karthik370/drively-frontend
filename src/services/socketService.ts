@@ -136,8 +136,10 @@ class SocketService {
         store.dispatch(
           addNotification({
             type: 'booking_request',
+            title: 'New Ride Request',
             message: 'New booking request received',
             bookingId: offerId,
+            data: { kind: 'booking_request', bookingId: offerId },
           })
         );
       }
@@ -563,9 +565,49 @@ class SocketService {
       store.dispatch(
         addNotification({
           type: 'support_chat',
-          message: `${senderName ? `${senderName}${senderRole ? ` (${senderRole})` : ''}: ` : 'Need Help: '}${message}`,
+          title: bookingId.startsWith('onboarding:') ? 'Onboarding Help' : 'Need Help',
+          message: `${senderName ? `${senderName}${senderRole ? ` (${senderRole})` : ''}: ` : ''}${message}`,
           bookingId,
           supportThreadUserId: threadUserId,
+          data: { kind: 'support_chat', bookingId, threadUserId },
+        })
+      );
+    });
+
+    this.socket.on('admin:otp_failed', (data: any) => {
+      const phone = String(data?.phone ?? 'Unknown');
+      const reason = String(data?.reason ?? 'Delivery failed');
+      store.dispatch(
+        addNotification({
+          type: 'error',
+          title: 'OTP Delivery Failed',
+          message: `${phone} — ${reason}`,
+          data: {
+            kind: 'admin_otp_failed',
+            requestId: String(data?.requestId ?? ''),
+            phone,
+            status: String(data?.status ?? 'FAILED'),
+            reason,
+            campaignName: String(data?.campaignName ?? ''),
+          },
+        })
+      );
+    });
+
+    this.socket.on('emergency:triggered', (data: any) => {
+      const bookingId = data?.bookingId ? String(data.bookingId) : undefined;
+      const userName = String(data?.userName ?? data?.phone ?? 'A user');
+      store.dispatch(
+        addNotification({
+          type: 'error',
+          title: 'SOS Emergency Alert',
+          message: `${userName} triggered an emergency SOS alert`,
+          bookingId,
+          data: {
+            kind: 'sos',
+            ...(bookingId ? { bookingId } : {}),
+            mapsLink: typeof data?.mapsLink === 'string' ? data.mapsLink : '',
+          },
         })
       );
     });
@@ -577,8 +619,10 @@ class SocketService {
       store.dispatch(
         addNotification({
           type: 'info',
+          title: 'Refund Scheduled',
           message: `You will be refunded with ₹${Number.isFinite(amount) ? amount : 30}`,
           bookingId,
+          data: { kind: 'driver_refund_created', bookingId },
         })
       );
     });
@@ -590,8 +634,10 @@ class SocketService {
       store.dispatch(
         addNotification({
           type: 'success',
+          title: 'Refund Paid',
           message: `Refund of ₹${Number.isFinite(amount) ? amount : 30} paid for this trip`,
           bookingId,
+          data: { kind: 'driver_refund_paid', bookingId },
         })
       );
     });

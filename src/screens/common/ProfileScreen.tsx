@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Switch, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -276,7 +276,7 @@ const ProfileScreen = ({ navigation }: any) => {
           <MenuItem
             icon="headphones"
             title="Help & Support"
-            onPress={() => navigation.navigate('HelpSupport')}
+            onPress={() => navigation.navigate('Support')}
           />
           <MenuItem icon="file-document" title="Terms & Conditions" onPress={() => navigation.navigate('Terms')} />
           <MenuItem icon="shield-lock" title="Privacy Policy" onPress={() => navigation.navigate('PrivacyPolicy')} />

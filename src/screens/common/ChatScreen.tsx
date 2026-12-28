@@ -31,6 +31,7 @@ import {
   updateChatMessageStatus,
 } from '../../redux/slices/bookingSlice';
 import { G } from '../../constants/glassStyles';
+import SOSButton from '../../components/common/SOSButton';
 
 // ── Quick-reply chips (Uber / Rapido / Ola style) ─────────────────────────────
 const QUICK_REPLIES: Record<string, { icon: string; text: string }[]> = {
@@ -480,7 +481,7 @@ const ChatScreen = ({ navigation, route }: any) => {
             </View>
           </View>
         </View>
-        <View style={styles.headerBtn} />
+        <SOSButton bookingId={bookingId || undefined} compact />
       </View>
 
       {/* ── Safety banner ── */}

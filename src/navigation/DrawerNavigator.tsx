@@ -124,7 +124,7 @@ const CustomDrawerContent = (props: any) => {
           onPress={() => goTo('Notifications')}
         />
         <DrawerItem
-          label="Support"
+          label="Help & Support"
           labelStyle={{ color: drawerTheme.inactiveTint, fontWeight: '700' }}
           icon={({ size }) => <Icon name="headset" color={drawerTheme.inactiveTint} size={size} />}
           onPress={() => goTo('Support')}

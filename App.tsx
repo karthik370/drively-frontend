@@ -155,6 +155,12 @@ export default function App() {
           importance: Notifications.AndroidImportance.MAX,
           sound: 'default',
         });
+        await Notifications.setNotificationChannelAsync('drivegaadi-default', {
+          name: 'DriveGaadi Alerts',
+          importance: Notifications.AndroidImportance.MAX,
+          sound: 'default',
+          vibrationPattern: [0, 250, 250, 250],
+        });
       } catch {
       }
     })();
@@ -175,8 +181,8 @@ export default function App() {
               <PushTokenRegistrar />
               <AlertBridge />
               <StatusBar style="light" />
-              <NotificationToast />
               <AppNavigator />
+              <NotificationToast />
               {/* Animated splash overlays everything until its animation finishes */}
               {!splashDone && (
                 <AnimatedSplash onFinish={() => setSplashDone(true)} />

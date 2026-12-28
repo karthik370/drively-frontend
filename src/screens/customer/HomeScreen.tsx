@@ -14,6 +14,7 @@ import LocationMarker from '../../components/maps/LocationMarker';
 import { FadeIn, SlideUp, StaggerItem, PressableScale } from '../../components/premium/AnimatedComponents';
 import { showAlert } from '../../components/common/CustomAlert';
 import NearestDriverBadge from '../../components/customer/NearestDriverBadge';
+import SOSButton from '../../components/common/SOSButton';
 import { G } from '../../constants/glassStyles';
 
 const withTimeout = async <T,>(promise: Promise<T>, ms: number): Promise<T> => {
@@ -359,7 +360,10 @@ const HomeScreen = ({ navigation }: any) => {
                   <Text style={styles.greeting}>Welcome! 👋</Text>
 
                 </View>
-                <NearestDriverBadge nearbyDrivers={nearbyDrivers} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <NearestDriverBadge nearbyDrivers={nearbyDrivers} />
+                  <SOSButton bookingId={currentBooking?.id ? String(currentBooking.id) : undefined} compact />
+                </View>
               </View>
             </View>
           </View>
@@ -621,12 +625,12 @@ const styles = StyleSheet.create({
   },
   activeTripCard: {
     marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 8,
+    marginTop: Platform.OS === 'ios' ? 18 : 12,
+    marginBottom: Platform.OS === 'ios' ? 14 : 8,
     backgroundColor: Platform.OS === 'android' ? '#151518' : G.glass3,
     borderRadius: 16,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: Platform.OS === 'ios' ? 16 : 14,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1.5,

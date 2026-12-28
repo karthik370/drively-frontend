@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { listSupportThreads, type SupportThread } from '../../services/api';
+import socketService from '../../services/socketService';
 import { G } from '../../constants/glassStyles';
 
 const AdminNeedHelpInboxScreen = ({ navigation, route }: any) => {
@@ -25,6 +27,26 @@ const AdminNeedHelpInboxScreen = ({ navigation, route }: any) => {
   useEffect(() => {
     void load();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void load();
+      const onSupportMsg = () => {
+        void load();
+      };
+      void socketService
+        .connect()
+        .then(() => {
+          if (active) socketService.on('support:message', onSupportMsg);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+        socketService.off('support:message', onSupportMsg);
+      };
+    }, [])
+  );
 
   // Threads visible after optional bookingId filter
   const visibleThreads = useMemo(() => {
@@ -100,21 +122,64 @@ const AdminNeedHelpInboxScreen = ({ navigation, route }: any) => {
           ) : undefined
         }
         renderItem={({ item }) => {
+          const isOnboarding = Boolean(item.isOnboarding || item.bookingId.startsWith('onboarding:'));
+          const isGeneral = Boolean(item.isGeneral || item.bookingId.startsWith('general:'));
           const b = item.booking;
-          const bookingNumber = b?.bookingNumber ? `#${String(b.bookingNumber).slice(0, 12)}` : item.bookingId.slice(0, 8);
-          const status = b?.status ? String(b.status) : '';
+          const bookingNumber = isOnboarding
+            ? 'Onboarding Help'
+            : isGeneral
+              ? 'General Support'
+              : b?.bookingNumber
+                ? `#${String(b.bookingNumber).slice(0, 12)}`
+                : item.bookingId.slice(0, 8);
+          const status = isOnboarding
+            ? item.driverDetails?.kyc?.status || 'KYC'
+            : isGeneral
+              ? item.userDetails?.userType || 'CHAT'
+              : b?.status
+                ? String(b.status)
+                : '';
           const customerName = b?.customer?.name ? b.customer.name : 'Customer';
           const driverName = b?.driver?.name ? b.driver.name : 'Driver';
           const threadUserId = String(item.threadUserId || '');
           const customerId = b?.customer?.id ? String(b.customer.id) : '';
           const driverId = b?.driver?.id ? String(b.driver.id) : '';
-          const senderRole = threadUserId && customerId && threadUserId === customerId ? 'Customer' : threadUserId && driverId && threadUserId === driverId ? 'Driver' : 'User';
-          const senderName = senderRole === 'Customer' ? customerName : senderRole === 'Driver' ? driverName : 'User';
-          // Icon colour differs by role so admin can instantly tell who is asking
-          const roleColor = senderRole === 'Customer' ? '#2563eb' : senderRole === 'Driver' ? '#059669' : '#6b7280';
+          const senderRole = isOnboarding
+            ? 'Driver'
+            : isGeneral
+              ? item.userDetails?.userType || 'User'
+              : threadUserId && customerId && threadUserId === customerId
+                ? 'Customer'
+                : threadUserId && driverId && threadUserId === driverId
+                  ? 'Driver'
+                  : 'User';
+          const senderName = isOnboarding
+            ? item.driverDetails?.name || 'Driver'
+            : isGeneral
+              ? item.userDetails?.name || 'User'
+              : senderRole === 'Customer'
+                ? customerName
+                : senderRole === 'Driver'
+                  ? driverName
+                  : 'User';
+          const roleColor = isOnboarding
+            ? '#d97706'
+            : isGeneral
+              ? '#C9A84C'
+              : senderRole === 'Customer'
+                ? '#2563eb'
+                : senderRole === 'Driver'
+                  ? '#059669'
+                  : '#6b7280';
           const subtitle = filterBookingId
-            ? `${senderName} (${senderRole})` // booking already shown in header
-            : `${bookingNumber} • ${senderName} (${senderRole})`;
+            ? `${senderName} (${senderRole})`
+            : isOnboarding || isGeneral
+              ? `${senderName} (${senderRole})${
+                  (isOnboarding ? item.driverDetails?.phoneNumber : item.userDetails?.phoneNumber)
+                    ? ` • ${isOnboarding ? item.driverDetails?.phoneNumber : item.userDetails?.phoneNumber}`
+                    : ''
+                }`
+              : `${bookingNumber} • ${senderName} (${senderRole})`;
 
           return (
             <TouchableOpacity

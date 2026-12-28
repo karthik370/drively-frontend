@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert, Keyboard, KeyboardAvoidingView, Platform,
   ScrollView, StyleSheet, Text, TextInput,
-  TouchableOpacity, TouchableWithoutFeedback, View,
+  TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -32,7 +32,12 @@ const WalletTopupScreen = ({ navigation }: any) => {
       return;
     }
 
+    Keyboard.dismiss();
+    await new Promise<void>((res) => setTimeout(res, 150));
+
     setIsPaying(true);
+    let didSucceed = false;
+    let newBal = 0;
     try {
       const order = await createWalletTopupOrder(amount, 'UPI');
       const success = await openCashfreeCheckout({
@@ -42,12 +47,21 @@ const WalletTopupScreen = ({ navigation }: any) => {
 
       await verifyWalletTopup({ cf_order_id: success.orderId });
       const bal = await getWalletBalance();
-      showAlert('Wallet', `Top-up successful. New balance: ₹${bal.balance.toFixed(2)}`);
-      navigation.goBack();
+      newBal = Number(bal.balance || 0);
+      didSucceed = true;
     } catch (e: any) {
-      showAlert('Wallet topup', e?.message || 'Payment failed');
+      const msg = String(e?.message || '');
+      if (!msg.toLowerCase().includes('cancel')) {
+        setTimeout(() => showAlert('Wallet topup', msg || 'Payment failed'), 250);
+      }
     } finally {
-      setIsPaying(false);
+      setTimeout(() => {
+        setIsPaying(false);
+        if (didSucceed) {
+          showAlert('Wallet', `Top-up successful. New balance: ₹${newBal.toFixed(2)}`);
+          navigation.goBack();
+        }
+      }, 300);
     }
   };
 
@@ -67,9 +81,11 @@ const WalletTopupScreen = ({ navigation }: any) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
-        {/* TouchableWithoutFeedback: tap anywhere outside input dismisses keyboard */}
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
             <View style={styles.card}>
               <Text style={styles.label}>Amount (INR)</Text>
               <TextInput
@@ -80,7 +96,8 @@ const WalletTopupScreen = ({ navigation }: any) => {
                 value={amountText}
                 onChangeText={setAmountText}
                 placeholder="Enter amount"
-                placeholderTextColor="#444444"
+                placeholderTextColor="#666666"
+                editable={!isPaying}
               />
 
               <View style={styles.quickRow}>
@@ -88,7 +105,7 @@ const WalletTopupScreen = ({ navigation }: any) => {
                   <TouchableOpacity
                     key={v}
                     style={styles.quickBtn}
-                    onPress={() => { Keyboard.dismiss(); setAmountText(String(v)); }}
+                    onPress={() => setAmountText(String(v))}
                   >
                     <Text style={styles.quickText}>₹{v}</Text>
                   </TouchableOpacity>
@@ -98,15 +115,14 @@ const WalletTopupScreen = ({ navigation }: any) => {
               <TouchableOpacity
                 style={[styles.cta, isPaying ? styles.ctaDisabled : null]}
                 disabled={isPaying}
-                onPress={() => { Keyboard.dismiss(); submit(); }}
+                onPress={() => { Keyboard.dismiss(); void submit(); }}
               >
                 <Text style={styles.ctaText}>{isPaying ? 'Processing…' : 'Pay Now'}</Text>
               </TouchableOpacity>
 
               <Text style={styles.hint}>Cashfree checkout will open to complete the payment.</Text>
             </View>
-          </ScrollView>
-        </TouchableWithoutFeedback>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

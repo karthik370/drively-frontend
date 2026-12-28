@@ -8,6 +8,8 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -194,7 +196,16 @@ const SignupScreen = ({ route, navigation }: any) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         <View style={styles.titleContainer}>
           <Text style={styles.title}>Complete Your Profile</Text>
           <Text style={styles.subtitle}>
@@ -208,6 +219,7 @@ const SignupScreen = ({ route, navigation }: any) => {
             <TextInput
               style={styles.input}
               placeholder="Enter your first name"
+              placeholderTextColor="#666"
               value={formData.firstName}
               onChangeText={(text) => setFormData({ ...formData, firstName: text })}
               autoCapitalize="words"
@@ -219,6 +231,7 @@ const SignupScreen = ({ route, navigation }: any) => {
             <TextInput
               style={styles.input}
               placeholder="Enter your last name"
+              placeholderTextColor="#666"
               value={formData.lastName}
               onChangeText={(text) => setFormData({ ...formData, lastName: text })}
               autoCapitalize="words"
@@ -230,7 +243,7 @@ const SignupScreen = ({ route, navigation }: any) => {
             <TextInput
               style={styles.input}
               placeholder="Enter your email"
-              placeholderTextColor="#555"
+              placeholderTextColor="#666"
               value={formData.email}
               onChangeText={(text) => setFormData({ ...formData, email: text })}
               keyboardType="email-address"
@@ -278,6 +291,7 @@ const SignupScreen = ({ route, navigation }: any) => {
           )}
         </TouchableOpacity>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
