@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View, Alert } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { useAppDispatch, useAppSelector } from '../../redux/store';
 import { loadDriverVerificationStatus, loadKycStatus } from '../../redux/slices/driverSlice';
 import { logout } from '../../redux/slices/authSlice';
 import { G } from '../../constants/glassStyles';
+import { APP_CONFIG } from '../../constants/config';
 import { createOnboardingSupportTicket } from '../../services/api';
+import { showAlert } from '../../components/common/CustomAlert';
 
 const DriverVerificationPendingScreen = ({ navigation }: any) => {
   const dispatch = useAppDispatch();
@@ -51,9 +53,9 @@ const DriverVerificationPendingScreen = ({ navigation }: any) => {
         title: 'Verification Support',
       });
     } catch {
-      Alert.alert(
+      showAlert(
         'Could not open support',
-        'Please try again. If the issue persists, contact us at support@drivemate.in',
+        `Please try again. If the issue persists, contact us at ${APP_CONFIG.supportEmail}`,
         [{ text: 'OK' }]
       );
     } finally {

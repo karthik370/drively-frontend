@@ -168,6 +168,9 @@ export const routeNotificationData = async (
   if (kind === 'admin_withdrawal_request') {
     return go('AdminWithdrawalRequests');
   }
+  if (kind === 'admin_driver_verification') {
+    return go('AdminDriverVerifications');
+  }
 
   // ── 3. Driver payout / wallet notifications ────────────────────────────────
   if (

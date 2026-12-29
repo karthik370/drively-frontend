@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DrawerActions } from '@react-navigation/native';
+import { DrawerActions, useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Alert, ScrollView, View, Text, StyleSheet, TouchableOpacity, Animated, NativeScrollEvent, NativeSyntheticEvent, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useAppDispatch, useAppSelector } from '../../redux/store';
 import { setDropAddress, setDropLocation, setPickupAddress, setPickupLocation, setUserLocation } from '../../redux/slices/locationSlice';
@@ -52,7 +52,24 @@ const HomeScreen = ({ navigation }: any) => {
   const mapRef = useRef<MapView | null>(null);
   const lastCameraCenterRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const lastCameraTsRef = useRef<number>(0);
+  const lastFittedKeyRef = useRef<string>('');
   const nearbyFetchRef = useRef<{ inFlight: boolean; lastKey: string | null }>({ inFlight: false, lastKey: null });
+
+  // Primitive coords prevent spurious camera/marker jumps when object references change
+  const pickupLat = pickupLocation?.latitude;
+  const pickupLng = pickupLocation?.longitude;
+  const dropLat = dropLocation?.latitude;
+  const dropLng = dropLocation?.longitude;
+  const hasPickup = typeof pickupLat === 'number' && typeof pickupLng === 'number' && Number.isFinite(pickupLat) && Number.isFinite(pickupLng);
+  const hasDrop = typeof dropLat === 'number' && typeof dropLng === 'number' && Number.isFinite(dropLat) && Number.isFinite(dropLng);
+
+  // Freeze initialRegion once so <MapView> never snaps/fluctuates on re-renders
+  const initialRegionRef = useRef({
+    latitude: hasPickup ? pickupLat : (userLocation?.latitude ?? 12.9716),
+    longitude: hasPickup ? pickupLng : (userLocation?.longitude ?? 77.5946),
+    latitudeDelta: 0.05,
+    longitudeDelta: 0.05,
+  });
 
   // Refs to prevent infinite re-trigger of bootstrapLocation
   const bootstrapInFlightRef = useRef(false);
@@ -184,8 +201,9 @@ const HomeScreen = ({ navigation }: any) => {
   }, []);
 
   useEffect(() => {
-    const base = pickupLocation ?? userLocation;
-    if (!base) return;
+    const baseLat = hasPickup ? pickupLat! : userLocation?.latitude;
+    const baseLng = hasPickup ? pickupLng! : userLocation?.longitude;
+    if (typeof baseLat !== 'number' || typeof baseLng !== 'number') return;
 
     let mounted = true;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -194,7 +212,7 @@ const HomeScreen = ({ navigation }: any) => {
       if (!mounted) return;
       if (nearbyFetchRef.current.inFlight) return;
 
-      const key = `${base.latitude.toFixed(4)},${base.longitude.toFixed(4)}`;
+      const key = `${baseLat.toFixed(4)},${baseLng.toFixed(4)}`;
       const now = Date.now();
       const shouldSkip = nearbyFetchRef.current.lastKey === key && now - lastCameraTsRef.current < 1200;
       if (shouldSkip) return;
@@ -202,13 +220,11 @@ const HomeScreen = ({ navigation }: any) => {
       nearbyFetchRef.current.inFlight = true;
       nearbyFetchRef.current.lastKey = key;
       try {
-        const res = await getNearbyDrivers(base.latitude, base.longitude, 20);
+        const res = await getNearbyDrivers(baseLat, baseLng, 20);
         if (!mounted) return;
         const arr = Array.isArray(res) ? res : [];
         setNearbyDrivers(arr);
-
-
-      } catch (e) {
+      } catch {
         if (!mounted) return;
         setNearbyDrivers([]);
       } finally {
@@ -223,54 +239,67 @@ const HomeScreen = ({ navigation }: any) => {
       mounted = false;
       if (timer) clearInterval(timer);
     };
-  }, [pickupLocation, userLocation]);
+  }, [hasPickup, pickupLat, pickupLng, userLocation?.latitude, userLocation?.longitude]);
 
+  // Stable camera framing:
+  //   • Both pickup & drop set → fit BOTH pins cleanly on screen
+  //   • Only drop set         → center on drop
+  //   • Only pickup set       → center on pickup
+  // Keyed to ~11m (4 decimals) so GPS jitter / nearbyDrivers polls never cause marker fluctuation.
+  const fitCameraToLocations = useCallback(
+    (force = false) => {
+      if (isMapPicking || !mapRef.current) return;
+
+      const key = `${hasPickup ? `${pickupLat!.toFixed(4)},${pickupLng!.toFixed(4)}` : 'none'}|${hasDrop ? `${dropLat!.toFixed(4)},${dropLng!.toFixed(4)}` : 'none'}`;
+      if (key === 'none|none') return;
+      if (!force && lastFittedKeyRef.current === key) return;
+
+      lastFittedKeyRef.current = key;
+      lastCameraTsRef.current = Date.now();
+
+      if (hasPickup && hasDrop) {
+        const pickupPt = { latitude: pickupLat!, longitude: pickupLng! };
+        const dropPt = { latitude: dropLat!, longitude: dropLng! };
+        const sepMeters = distanceApproxMeters(pickupPt, dropPt);
+        if (sepMeters > 50) {
+          mapRef.current.fitToCoordinates([pickupPt, dropPt], {
+            edgePadding: { top: 72, right: 60, bottom: 80, left: 60 },
+            animated: true,
+          });
+          return;
+        }
+        mapRef.current.animateToRegion(
+          { latitude: dropPt.latitude, longitude: dropPt.longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+          550
+        );
+        return;
+      }
+
+      const single = hasDrop
+        ? { latitude: dropLat!, longitude: dropLng! }
+        : { latitude: pickupLat!, longitude: pickupLng! };
+      lastCameraCenterRef.current = single;
+      mapRef.current.animateToRegion(
+        { latitude: single.latitude, longitude: single.longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+        550
+      );
+    },
+    [dropLat, dropLng, hasDrop, hasPickup, isMapPicking, pickupLat, pickupLng]
+  );
+
+  // Fit whenever pickup or drop coordinates change significantly
   useEffect(() => {
-    if (isMapPicking) return;
-    const target = mapSelectTarget === 'drop' ? dropLocation : pickupLocation;
-    const base = target ?? pickupLocation;
-    if (!base) return;
+    const t = setTimeout(() => fitCameraToLocations(false), 120);
+    return () => clearTimeout(t);
+  }, [fitCameraToLocations]);
 
-    const now = Date.now();
-    const prev = lastCameraCenterRef.current;
-    const movedMeters = prev ? distanceApproxMeters(prev, base) : Number.POSITIVE_INFINITY;
-    const tooSoon = now - lastCameraTsRef.current < 900;
-    if (tooSoon && Number.isFinite(movedMeters) && movedMeters < 30) {
-      return;
-    }
-
-    lastCameraCenterRef.current = { latitude: base.latitude, longitude: base.longitude };
-    lastCameraTsRef.current = now;
-
-    mapRef.current?.animateToRegion(
-      {
-        latitude: base.latitude,
-        longitude: base.longitude,
-        latitudeDelta: 0.02,
-        longitudeDelta: 0.02,
-      },
-      650
-    );
-  }, [dropLocation, isMapPicking, mapSelectTarget, pickupLocation]);
-
-  const initialRegion = useMemo(() => {
-    const base = pickupLocation ?? userLocation;
-    if (!base) {
-      return {
-        latitude: 12.9716,
-        longitude: 77.5946,
-        latitudeDelta: 0.08,
-        longitudeDelta: 0.08,
-      };
-    }
-
-    return {
-      latitude: base.latitude,
-      longitude: base.longitude,
-      latitudeDelta: 0.05,
-      longitudeDelta: 0.05,
-    };
-  }, [pickupLocation, userLocation]);
+  // Crucial for freezeOnBlur: true — re-fit after returning from LocationSearchScreen or cancelling a trip
+  useFocusEffect(
+    useCallback(() => {
+      const t = setTimeout(() => fitCameraToLocations(true), 220);
+      return () => clearTimeout(t);
+    }, [fitCameraToLocations])
+  );
 
   const canContinue = Boolean(pickupLocation);
 
@@ -391,12 +420,23 @@ const HomeScreen = ({ navigation }: any) => {
 
         <SlideUp delay={200} distance={40}>
           <View style={styles.mapContainer}>
-            <MapView ref={mapRef} style={StyleSheet.absoluteFill} initialRegion={initialRegion} onPress={onMapPress}>
-              {pickupLocation ? (
-                <LocationMarker type="pickup" latitude={pickupLocation.latitude} longitude={pickupLocation.longitude} zIndex={10} />
+            <MapView ref={mapRef} style={StyleSheet.absoluteFill} initialRegion={initialRegionRef.current} onPress={onMapPress}>
+              {hasPickup && hasDrop ? (
+                <Polyline
+                  coordinates={[
+                    { latitude: pickupLat!, longitude: pickupLng! },
+                    { latitude: dropLat!, longitude: dropLng! },
+                  ]}
+                  strokeColor="rgba(201,168,76,0.75)"
+                  strokeWidth={2.5}
+                  lineDashPattern={[6, 6]}
+                />
               ) : null}
-              {dropLocation ? (
-                <LocationMarker type="drop" latitude={dropLocation.latitude} longitude={dropLocation.longitude} zIndex={10} />
+              {hasPickup ? (
+                <LocationMarker key="home-pickup-marker" type="pickup" latitude={pickupLat!} longitude={pickupLng!} zIndex={10} />
+              ) : null}
+              {hasDrop ? (
+                <LocationMarker key="home-drop-marker" type="drop" latitude={dropLat!} longitude={dropLng!} zIndex={10} />
               ) : null}
               {nearbyDrivers.map((d) => {
                 const lat = Number((d as any)?.location?.latitude);

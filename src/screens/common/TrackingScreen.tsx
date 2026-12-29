@@ -2404,6 +2404,8 @@ const TrackingScreen = ({ navigation, route }: any) => {
                           await cancelBooking(booking.id, 'Cancelled by customer', 'CUSTOMER');
                           dispatch(updateBookingStatus({ id: booking.id, status: 'CANCELLED' }));
                           dispatch(clearCurrentBooking());
+                          dispatch(clearRoute());
+                          dispatch(setDriverLocation(null as any));
                           navigation.navigate('Tabs');
                         } catch (e: any) {
                           isCancellingRef.current = false;
@@ -2441,6 +2443,8 @@ const TrackingScreen = ({ navigation, route }: any) => {
                       await cancelBooking(booking.id, 'Cancelled by customer', 'CUSTOMER');
                       dispatch(updateBookingStatus({ id: booking.id, status: 'CANCELLED' }));
                       dispatch(clearCurrentBooking());
+                      dispatch(clearRoute());
+                      dispatch(setDriverLocation(null as any));
                       navigation.navigate('Tabs');
                     } catch (e: any) {
                       showAlert('Cancel booking', e?.message || 'Failed to cancel booking');
@@ -2771,6 +2775,8 @@ const TrackingScreen = ({ navigation, route }: any) => {
                       await cancelBooking(booking.id, 'Cancelled by customer', 'CUSTOMER');
                       dispatch(updateBookingStatus({ id: booking.id, status: 'CANCELLED' }));
                       dispatch(clearCurrentBooking());
+                      dispatch(clearRoute());
+                      dispatch(setDriverLocation(null as any));
                       navigation.navigate('Tabs');
                     } catch (e: any) {
                       showAlert('Cancel booking', e?.message || 'Failed to cancel booking');

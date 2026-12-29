@@ -594,6 +594,41 @@ class SocketService {
       );
     });
 
+    this.socket.on('admin:driver_registered', (data: any) => {
+      const name = String(data?.driverName ?? 'New Driver');
+      const phone = String(data?.phoneNumber ?? '');
+      store.dispatch(
+        addNotification({
+          type: 'info',
+          title: 'New Driver Registered',
+          message: `${name}${phone ? ` (${phone})` : ''} signed up as a Driver.`,
+          data: {
+            kind: 'admin_driver_verification',
+            userId: String(data?.userId ?? ''),
+            screen: 'AdminDriverVerifications',
+          },
+        })
+      );
+    });
+
+    this.socket.on('admin:driver_kyc_started', (data: any) => {
+      const name = String(data?.driverName ?? 'Driver');
+      const phone = String(data?.phoneNumber ?? '');
+      store.dispatch(
+        addNotification({
+          type: 'info',
+          title: 'Driver Started Verification',
+          message: `${name}${phone ? ` (${phone})` : ''} started Didit KYC verification.`,
+          data: {
+            kind: 'admin_driver_verification',
+            userId: String(data?.userId ?? ''),
+            sessionId: String(data?.sessionId ?? ''),
+            screen: 'AdminDriverVerifications',
+          },
+        })
+      );
+    });
+
     this.socket.on('emergency:triggered', (data: any) => {
       const bookingId = data?.bookingId ? String(data.bookingId) : undefined;
       const userName = String(data?.userName ?? data?.phone ?? 'A user');

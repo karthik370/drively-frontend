@@ -138,10 +138,9 @@ const DriverDocumentsSubmitScreen = ({ navigation }: any) => {
 
 
   const handleStartVerification = useCallback(async () => {
-    // Resume any existing session URL directly — don't create a new one
-    // Covers: IN_PROGRESS (mid-flow), REVIEW_PENDING (all steps done, under review),
-    // FAILED (retry same session — Didit allows re-entry), NOT_STARTED (had URL but abandoned)
-    if (kyc?.diditSessionUrl && kyc?.diditSessionId) {
+    // Resume existing session URL for IN_PROGRESS / REVIEW_PENDING / NOT_STARTED.
+    // On FAILED, create a fresh session so drivers don't reopen an expired/rejected session.
+    if (kyc?.diditSessionUrl && kyc?.diditSessionId && kyc?.status !== 'FAILED') {
       navigation.navigate('KycWebView' as never, {
         verificationUrl: kyc.diditSessionUrl,
         sessionId: kyc.diditSessionId,
@@ -284,16 +283,32 @@ const DriverDocumentsSubmitScreen = ({ navigation }: any) => {
 
             {/* ── Profile photo set (auto from Didit or manual) ─────────── */}
             {hasProfilePhoto && (
-              <View style={styles.photoSetRow}>
-                <Image
-                  source={{ uri: user?.profileImage || photoUri || undefined }}
-                  style={styles.profileThumb}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.photoSetTitle}>Profile Photo Set ✅</Text>
-                  <Text style={styles.photoSetSub}>Shown to customers during trips</Text>
+              <>
+                <View style={styles.photoSetRow}>
+                  <Image
+                    source={{ uri: user?.profileImage || photoUri || undefined }}
+                    style={styles.profileThumb}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.photoSetTitle}>Profile Photo Set ✅</Text>
+                    <Text style={styles.photoSetSub}>Shown to customers during trips</Text>
+                  </View>
                 </View>
-              </View>
+                <TouchableOpacity
+                  style={[styles.startBtn, { marginTop: 16 }]}
+                  onPress={async () => {
+                    await Promise.all([
+                      dispatch(loadUser()),
+                      dispatch(loadDriverVerificationStatus()),
+                    ]);
+                    navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Icon name="check-circle" size={20} color="#0A0A0A" />
+                  <Text style={styles.startBtnText}>Continue to Home</Text>
+                </TouchableOpacity>
+              </>
             )}
           </View>
         )}

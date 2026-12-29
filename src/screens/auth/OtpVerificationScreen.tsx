@@ -372,14 +372,15 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
           {/*
            * ── OTP Input: single real TextInput overlaid over 6 visual boxes ──
            *
-           * Root-cause fixes for paste + autofill reliability:
-           *   1. NO maxLength={6} — pasting "Your OTP is 482913" or "482 913"
-           *      gets truncated BEFORE onChangeText if maxLength={6} is set.
-           *   2. opacity: 1 (not 0.01) + no letterSpacing + no caretHidden —
-           *      prevents Android/iOS from suppressing the native Paste menu
-           *      and SMS Autofill overlay when tapping Box 1.
-           *   3. pointerEvents="none" on visual boxes so tap & long-press hit
-           *      the real TextInput directly (enabling Paste anywhere on the row).
+           *   • NO maxLength={6} so pasting "Your OTP is 482913" or "482 913"
+           *     never truncates before extractOtpDigits() runs.
+           *   • opacity: 0.02 (NOT 0, NOT 1): stays targetable by OS Autofill
+           *     and long-press/tap Paste while hiding black text flashes,
+           *     Android autofill highlight tint, and selection artifacts.
+           *   • caretHidden + transparent selectionColor prevent a second OS
+           *     cursor from overlapping the custom gold cursor in the boxes.
+           *   • pointerEvents="none" on visual boxes passes all taps directly
+           *     to the TextInput.
            */}
           <View style={styles.otpWrapper}>
             <View style={styles.otpContainer}>
@@ -397,7 +398,8 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
                 importantForAutofill="yes"
                 contextMenuHidden={false}
                 selectTextOnFocus={false}
-                selectionColor="rgba(201,168,76,0.02)"
+                caretHidden
+                selectionColor="rgba(0,0,0,0)"
                 underlineColorAndroid="transparent"
                 onFocus={() => setIsFocused(true)}
                 onBlur={() => setIsFocused(false)}
@@ -430,14 +432,6 @@ const OtpVerificationScreen = ({ route, navigation }: any) => {
                 })}
               </View>
             </View>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => hiddenInputRef.current?.focus()}
-              style={styles.pasteHintRow}
-            >
-              <Icon name="content-paste" size={14} color={G.textSecondary} />
-              <Text style={styles.pasteHintText}>Tap or long-press the first box to paste copied OTP</Text>
-            </TouchableOpacity>
           </View>
         </ScaleIn>
 
@@ -501,33 +495,21 @@ const styles = StyleSheet.create({
     height: 60,
   },
 
-  // Real TextInput overlaid directly above visual boxes at full opacity: 1.
-  // Transparent text + subtle selectionColor keeps native Paste popover and
-  // SMS Autofill working on both Android and iOS without visual overlap.
+  // Real TextInput overlaid above visual boxes.
+  // opacity: 0.02 (not 0) stays targetable by OS Autofill + Paste popover
+  // while hiding any RN/Android black text flash, autofill tint, or artifacts.
   hiddenInput: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    color: 'transparent',
-    backgroundColor: 'transparent',
+    color: 'rgba(0,0,0,0)',
+    backgroundColor: 'rgba(0,0,0,0)',
     zIndex: 10,
     fontSize: 18,
     paddingHorizontal: 8,
-    opacity: 1,
-  },
-
-  pasteHintRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 12,
-  },
-  pasteHintText: {
-    fontSize: 12,
-    color: G.textSecondary,
+    opacity: 0.02,
   },
 
   // Visual digit boxes (plain Views, not TextInputs)
