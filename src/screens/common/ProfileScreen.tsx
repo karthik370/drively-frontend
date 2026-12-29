@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Switch, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -124,9 +124,9 @@ const ProfileScreen = ({ navigation }: any) => {
   // User-type label
   const userTypeLabel = user?.userType === UserType.BOTH ? 'Driver & Customer'
     : user?.userType === UserType.DRIVER ? 'Driver'
-    : 'Customer';
-  const userTypeBg   = user?.userType === UserType.DRIVER ? 'rgba(16,185,129,0.18)' : 'rgba(201,168,76,0.18)';
-  const userTypeColor= user?.userType === UserType.DRIVER ? '#10B981' : '#C9A84C';
+      : 'Customer';
+  const userTypeBg = user?.userType === UserType.DRIVER ? 'rgba(16,185,129,0.18)' : 'rgba(201,168,76,0.18)';
+  const userTypeColor = user?.userType === UserType.DRIVER ? '#10B981' : '#C9A84C';
   const userTypeIcon = user?.userType === UserType.DRIVER ? 'steering' : 'account';
 
   return (
@@ -287,7 +287,7 @@ const ProfileScreen = ({ navigation }: any) => {
           <Text style={styles.logoutText}>Logout</Text>
         </TouchableOpacity>
 
-        <Text style={styles.version}>Version 1.0.2</Text>
+        <Text style={styles.version}>Version 1.1.0</Text>
       </ScrollView>
     </SafeAreaView>
   );
